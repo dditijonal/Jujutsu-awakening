@@ -1,13 +1,24 @@
 /*
- * JUJUTSU: AWAKENING — 손 인식 (iPad 전면 카메라 + MediaPipe HandLandmarker)
+ * JUJUTSU: AWAKENING — 손 인식 (iPad 전면 카메라 + MediaPipe HandLandmarker) · v2.0.0
  * ==============================================================================
- * · 양손 21관절을 실시간 추적해 손가락 폄/굽힘, 손 간 거리, 교차 각도로 수인(手印)을 판별합니다.
- * · 판별된 수인은 캐릭터 설정(characters.js)의 gestureId와 매칭되어 기술이 발동됩니다.
- *   (쿨타임 없음 — 같은 포즈를 유지하면 1회 발동, 포즈를 풀거나 바꾸면 다시 발동할 수 있습니다.)
- * · 카메라 권한 거부/미지원/오프라인(CDN 차단) 환경에서는 status 콜백으로 알리고,
+ * · 양손 21관절을 실시간 추적해 손가락 폼/굽힘, 엄지·중지 접촉(딱밥), 꼬임,
+ *   검지 궤적(허공 긋기 → 참격 각도), 2단계 활시위 상태머신을 판별합니다.
+ * · v2.0.0 수인 9종 (사용자 지정):
+ *   고죠  무하한 = 양손 다 활짝 펴서 카메라에 비추기
+ *         창     = 한 손바닥 폈다가 주먹으로 접기 (open → fist)
+ *         혁     = 검지 일자로 들었다가 삿대질하듯 찌르기 (point 유지 → thrust)
+ *         허식 자 = 엄지 끝·중지 끝 붙였다가 딱밤 치듯 빠르게 튕기기 (snap)
+ *         무량공처 = 엄지와 중지 꼬기 (교차/겹침)
+ *   스쿠나 해     = 검지로 허공 긋기 (긋는 방향 벡터 → 참격 angle 전달)
+ *         팔     = 손바닥을 펴서 손가락이 향한 쪽으로 상대 가리키기
+ *         개     = 엄지·검지·중지 편 뒤 활시위 당기기 → 화살 잡은 손이 펴지면 발사
+ *         복마어주자 = 양손 맞대되 검지·새끼 접고 중지·약지만 펴기
+ * · 쿨타임·잠금 없음: 손을 풀거나(neutral) 다음 전환 동작이 들어오는 즉시 재발동합니다.
+ *   전환(open→fist, 딱밥, 찌르기, 긋기, 활시위 놓기)은 전환 순간 곧바로 발동합니다.
+ * · 카메라 권한 거부/미지원/오프라인 환경에서는 status 콜백으로 알리고,
  *   화면 하단의 수인 버튼 패드로 모든 기술을 그대로 체험할 수 있습니다.
  */
-import { techniqueForGesture, GESTURE_LIBRARY } from '../config/characters.js';
+import { getTechnique, GESTURE_LIBRARY } from '../config/characters.js';
 
 const WASM_URL = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm';
 const MODEL_URL = 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task';
@@ -22,6 +33,7 @@ const CONNECTIONS = [
   [0, 17]
 ];
 
+/* ------------------------- 기하 헬퍼 (aspect 보정) ------------------------- */
 function dist(a, b, aspect = 1) {
   const dx = (a.x - b.x) * aspect;
   const dy = a.y - b.y;
@@ -29,7 +41,29 @@ function dist(a, b, aspect = 1) {
 }
 function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
 
-/** 손 하나(21 랜드마크) 분류 */
+/** 점 P에서 선분 AB까지의 거리 (aspect 보정) */
+function pointSegDist(p, a, b, aspect = 1) {
+  const px = p.x * aspect, py = p.y;
+  const ax = a.x * aspect, ay = a.y;
+  const bx = b.x * aspect, by = b.y;
+  const vx = bx - ax, vy = by - ay;
+  const len2 = vx * vx + vy * vy || 1e-9;
+  const t = clamp(((px - ax) * vx + (py - ay) * vy) / len2, 0, 1);
+  return Math.hypot(px - (ax + vx * t), py - (ay + vy * t));
+}
+
+/** 두 선분 AB, CD가 서로 '관통' 교차하는가 (끝점 접촉 제외 — 딱밥과 꼬임 구분용) */
+function properIntersect(a, b, c, d, aspect = 1) {
+  const ax = a.x * aspect, ay = a.y, bx = b.x * aspect, by = b.y;
+  const cx = c.x * aspect, cy = c.y, dx = d.x * aspect, dy = d.y;
+  const ccw = (p, q, r) => (q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x);
+  const A = { x: ax, y: ay }, B = { x: bx, y: by }, C = { x: cx, y: cy }, D = { x: dx, y: dy };
+  const d1 = ccw(C, D, A), d2 = ccw(C, D, B), d3 = ccw(A, B, C), d4 = ccw(A, B, D);
+  if (((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) && ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0))) return true;
+  return false;
+}
+
+/** 손 하나(21 랜드마크) 분류 — v2 확장(손바닥 방향·방향벡터·접촉 거리 포함) */
 export function classifyHand(lm, aspect = 1.333) {
   const wrist = lm[0];
   const palm = dist(wrist, lm[9], aspect) || 1e-4;
@@ -40,74 +74,344 @@ export function classifyHand(lm, aspect = 1.333) {
   for (let i = 0; i < 4; i++) {
     ext.push(tipDist(tips[i]) > tipDist(pip[i]) * 1.16);
   }
-  const thumbExt = dist(lm[4], lm[5], aspect) > palm * 0.82;
+  const thumbExt = dist(lm[4], lm[5], aspect) > palm * 0.72;
   const spread = dist(lm[8], lm[20], aspect) / palm;
   const nExt = ext.filter(Boolean).length;
   const [indexExt, middleExt, ringExt, pinkyExt] = ext;
+  const palmWidth = dist(lm[5], lm[17], aspect);
+  const palmFacing = palmWidth / palm; // 클수록 손바닥이 카메라를 향함
 
   let cls = 'other';
-  if (indexExt && middleExt && !ringExt && !pinkyExt) cls = 'v';
-  else if (!indexExt && !middleExt && !ringExt && !pinkyExt) cls = 'fist';
+  if (!indexExt && !middleExt && !ringExt && !pinkyExt) cls = 'fist';
+  else if (nExt === 4) cls = 'open';
   else if (indexExt && !middleExt && !ringExt && !pinkyExt) cls = 'point';
-  else if (nExt === 4 && !thumbExt && spread < 0.78) cls = 'knife';
-  else if (nExt >= 3 && thumbExt) cls = 'open';
-  else if (nExt === 4 && spread >= 0.78) cls = 'open';
+  else if (indexExt && middleExt && !ringExt && !pinkyExt) cls = 'three';
+  else if (!indexExt && middleExt && ringExt && !pinkyExt) cls = 'mr';
+
+  // 방향 벡터 (raw 이미지 좌표계: x 오른쪽, y 아래 / aspect 보정)
+  const idxLen = tipDist(8) || 1e-4;
+  const indexDir = { x: ((lm[8].x - wrist.x) * aspect) / idxLen, y: (lm[8].y - wrist.y) / idxLen };
+  const midLen = tipDist(12) || 1e-4;
+  const fingerDir = { x: ((lm[12].x - wrist.x) * aspect) / midLen, y: (lm[12].y - wrist.y) / midLen };
 
   return {
-    cls,
-    ext, nExt, thumbExt, spread,
-    wrist, palm,
-    indexTip: lm[8], middleTip: lm[12],
+    cls, ext, nExt, thumbExt, spread, palm, palmWidth, palmFacing,
+    indexDir, fingerDir,
+    wrist, indexTip: lm[8], middleTip: lm[12], thumbTip: lm[4],
     palmCenter: {
       x: (lm[0].x + lm[5].x + lm[9].x + lm[13].x + lm[17].x) / 5,
       y: (lm[0].y + lm[5].y + lm[9].y + lm[13].y + lm[17].y) / 5
-    }
+    },
+    lm, aspect
   };
 }
 
-/** 양손 분류 결과 → 수인 ID (없으면 null) */
-export function recognizeGesture(handsInfo, characterId) {
-  if (!handsInfo || handsInfo.length === 0) return null;
-  const sorted = [...handsInfo].sort((a, b) => a.wrist.x - b.wrist.x);
-  const A = sorted[0], B = sorted[1] || null;
+/* ================================================================== */
+/*  GestureEngine (순수 로직 — Node 단위 검사 가능, DOM/MediaPipe 의존 없음)   */
+/* ================================================================== */
+export const GESTURE_TUNING = {
+  openFistWindow: 800,       // 창: open → fist 전환 허용 시간(ms)
+  pointHoldMin: 130,         // 혁: 검지 유지 최소 시간(ms)
+  pointGrowRatio: 1.13,      // 혁: 손이 카메라 쪽으로 커진 비율(찌르기)
+  pointRotate: 0.45,         // 혁: 검지 방향 회전(rad)
+  pinchTouch: 0.45,          // 딱밥: 엄지-중지 끝 접촉 (palm 대비)
+  pinchApart: 0.80,          // 딱밥: 튕겨 벌어짐 (palm 대비)
+  pinchSnapWindow: 380,      // 딱밥: 튕김 허용 시간(ms)
+  twistDist: 0.50,           // 꼬임: 엄지-중지 끝 근접 (palm 대비)
+  twistBeyond: 0.12,         // 꼬임: 엄지 끝이 중지 끝을 넘어선 거리 (palm 대비)
+  strokeThreshold: 0.075,    // 해: 허공 긋기 최소 이동량 (화면 높이 비율)
+  strokeIdleReset: 300,      // 해: 정지 시 기준점 재설정(ms)
+  fugaAimTime: 220,          // 개: 활시위 조준 유지 → 당김 완료(ms)
+  fugaPullDist: 0.10,        // 개: 양손 거리 증가량
+  fugaReleaseGrace: 350,     // 개: 세 손가락을 접은 뒤 유예(ms)
+  poseConfirm: 25,           // 같은 프레임 연속 최소 간격(ms)
+  handLostReset: 220         // 손이 사라진 뒤 상태 초기화(ms)
+};
 
-  if (B) {
-    const d = dist(A.wrist, B.wrist, 1.333);
-    // 교차 판정: 손목 좌우 순서와 검지 끝 좌우 순서가 뒤바뀜
-    const crossed = (A.wrist.x - B.wrist.x) * (A.indexTip.x - B.indexTip.x) < 0;
-    const close = d < 0.40;
+export class GestureEngine {
+  constructor(characterId = 'gojo') {
+    this.characterId = characterId;
+    this.reset();
+  }
 
-    if (characterId === 'gojo') {
-      if (A.cls === 'v' && B.cls === 'v' && (close || crossed)) return 'both_v';
-      if (A.cls === 'open' && B.cls === 'open' && d < 0.34) return 'both_open';
-    } else {
-      if (A.cls === 'knife' && B.cls === 'knife' && (close || crossed)) return 'both_knife';
-      if (A.cls === 'open' && B.cls === 'open' && d < 0.34) return 'both_open';
-      if (((A.cls === 'fist' && B.cls === 'point') || (A.cls === 'point' && B.cls === 'fist')) && d > 0.36) return 'bow';
+  setCharacter(id) {
+    if (id === this.characterId) return;
+    this.characterId = id;
+    this.reset();
+  }
+
+  reset() {
+    this.handStates = new Map();
+    this.infHold = false;
+    this.shrineHold = false;
+    this.fuga = { state: 'idle', t: 0, dist0: 0, graceT: 0 };
+    this.chargeLevel = 0;
+    this.label = '';
+    this.lastEvents = [];
+  }
+
+  _st(id) {
+    let st = this.handStates.get(id);
+    if (!st) {
+      st = {
+        openT: 0,
+        pointT: 0, pointFired: false, pointBasePalm: 0, pointBaseDir: null,
+        twist: false,
+        pinch: false, pinchLastT: 0, pinchArmed: false,
+        strokeAnchor: null, strokeLastPos: null, strokeLastT: 0,
+        cleaveHold: false,
+        missingSince: 0, lastSeen: 0
+      };
+      this.handStates.set(id, st);
     }
-    // 양손이 있지만 조합이 맞지 않으면 한 손 제스처로 폴백
+    return st;
   }
 
-  // ---- 한 손 제스처 ----
-  const singles = B ? [A.cls, B.cls] : [A.cls];
-  if (characterId === 'gojo') {
-    if (singles.includes('v')) return 'v';
-    if (singles.includes('open')) return 'open';
-    if (singles.includes('fist')) return 'fist';
-  } else {
-    if (singles.includes('knife')) return 'knife';
+  _resetPoseTransient(st) {
+    st.pointT = 0; st.pointFired = false; st.pointBasePalm = 0; st.pointBaseDir = null;
+    st.twist = false;
+    st.pinch = false; st.pinchArmed = false;
+    st.strokeAnchor = null; st.strokeLastPos = null; st.strokeLastT = 0;
+    st.cleaveHold = false;
   }
-  return null;
+
+  _resetTransient(st) {
+    st.openT = 0;
+    this._resetPoseTransient(st);
+  }
+
+  /**
+   * 카메라 1프레임 처리.
+   * @param {Array} handsInfo classifyHand 결과 배열 (handedness 속성 포함)
+   * @param {number} now performance.now() (ms)
+   * @returns {Array<{techId:string, opts?:object}>} 이번 프레임에 발동할 기술 목록(중첩 가능)
+   */
+  update(handsInfo, now = (typeof performance !== 'undefined' ? performance.now() : 0)) {
+    const T = GESTURE_TUNING;
+    const events = [];
+    const list = handsInfo || [];
+    const H = list.map((h, i) => ({
+      info: h,
+      id: h.handedness || ('h' + i),
+      aspect: h.aspect || 1.333
+    }));
+    const seen = new Set();
+    this.chargeLevel = 0;
+    this.label = '';
+
+    const isOpen = (h) => h.nExt === 4;
+    const isFist = (h) => h.nExt === 0;
+    const isPoint = (h) => h.ext[0] && !h.ext[1] && !h.ext[2] && !h.ext[3];
+    const isThree = (h) => h.ext[0] && h.ext[1] && !h.ext[2] && !h.ext[3] && h.thumbExt;
+    const isMR = (h) => !h.ext[0] && h.ext[1] && h.ext[2] && !h.ext[3];
+    const wristDist = (a, b) => dist(a.wrist, b.wrist, a.aspect || 1.333);
+
+    const two = H.length >= 2 ? [H[0], H[1]] : null;
+
+    if (this.characterId === 'gojo') {
+      /* ① 무하한 — 양손 다 쫙 펴서 카메라에 비추기 */
+      const bothOpen = !!two && isOpen(two[0].info) && isOpen(two[1].info);
+      if (bothOpen) {
+        if (!this.infHold) { this.infHold = true; events.push({ techId: 'infinity' }); }
+      } else {
+        this.infHold = false; // 손을 풀면 즉시 재무장
+      }
+
+      for (const { info: h, id } of H) {
+        const st = this._st(id);
+        seen.add(id); st.lastSeen = now; st.missingSince = 0;
+        const asp = h.aspect || 1.333;
+
+        /* ② 창 — 한 손바닥을 폈다가 주먹으로 접기 (open → fist) */
+        if (isOpen(h)) st.openT = now;
+        if (isFist(h) && st.openT && (now - st.openT) >= T.poseConfirm && (now - st.openT) <= T.openFistWindow) {
+          events.push({ techId: 'blue' });
+          st.openT = 0; // 다시 펴야 재발동 (잠금 없음)
+        }
+
+        /* ③ 혁 — 검지 일자 유지 → 삿대질 찌르기 (point → thrust) */
+        if (isPoint(h)) {
+          if (!st.pointT) {
+            st.pointT = now; st.pointFired = false;
+            st.pointBasePalm = h.palm;
+            st.pointBaseDir = { x: h.indexDir.x, y: h.indexDir.y };
+          } else if (!st.pointFired && (now - st.pointT) >= T.pointHoldMin) {
+            const grow = h.palm / (st.pointBasePalm || h.palm);
+            const base = st.pointBaseDir;
+            const dir = h.indexDir;
+            const rot = Math.acos(clamp(dir.x * base.x + dir.y * base.y, -1, 1));
+            const upToForward = base.y < -0.15 && dir.y > base.y + 0.28 && rot > T.pointRotate;
+            if (grow > T.pointGrowRatio || upToForward) {
+              events.push({ techId: 'red' });
+              st.pointFired = true;
+            }
+          }
+        } else {
+          st.pointT = 0; st.pointFired = false; st.pointBasePalm = 0; st.pointBaseDir = null;
+        }
+
+        /* ④ 허식 자 — 딱밥 / ⑤ 무량공처 — 엄지·중지 꼬기 */
+        const lm = h.lm;
+        if (lm) {
+          const palm = h.palm || 1e-4;
+          const dTM = dist(lm[4], lm[12], asp) / palm;
+          const cross = properIntersect(lm[2], lm[4], lm[10], lm[12], asp);
+          // 엄지 끝이 중지 끝을 "넘어선" 경우(꼬임) — 딱밥 접촉과 구분
+          const mdx = (lm[12].x - lm[0].x) * asp, mdy = lm[12].y - lm[0].y;
+          const mlen = Math.hypot(mdx, mdy) || 1e-4;
+          const beyond = (((lm[4].x - lm[12].x) * asp) * mdx + (lm[4].y - lm[12].y) * mdy) / mlen / palm;
+          const twistMatch = cross || (dTM < T.twistDist && beyond > T.twistBeyond);
+
+          if (twistMatch) {
+            if (!st.twist) { st.twist = true; events.push({ techId: 'void' }); }
+            st.pinch = false; st.pinchArmed = false;
+            this.label = '엄지·중지 꼬기 → 無量空處';
+          } else {
+            st.twist = false;
+            if (dTM < T.pinchTouch) {
+              // 엄지 끝·중지 끝 접촉 (딱밥 준비)
+              if (!st.pinch) { st.pinch = true; st.pinchArmed = true; }
+              st.pinchLastT = now;
+              this.label = this.label || '딱밥 준비… (튕기면 茈)';
+            } else if (st.pinch) {
+              const quick = (now - st.pinchLastT) <= T.pinchSnapWindow;
+              if (st.pinchArmed && quick && dTM > T.pinchApart) {
+                events.push({ techId: 'purple' });
+                st.pinchArmed = false;
+              }
+              if (dTM > T.pinchApart) st.pinch = false;
+            }
+          }
+        }
+      }
+    } else {
+      /* ---------------------------- 료멘 스쿠나 ---------------------------- */
+
+      /* ⑨ 복마어주자 — 양손을 맞대되 검지·새끼는 접고 중지·약지만 펴기 */
+      const bothPray = !!two && isMR(two[0].info) && isMR(two[1].info) && wristDist(two[0].info, two[1].info) < 0.5;
+      if (bothPray) {
+        if (!this.shrineHold) { this.shrineHold = true; events.push({ techId: 'shrine' }); }
+      } else {
+        this.shrineHold = false;
+      }
+
+      /* ⑧ 개 — 엄지·검지·중지 편 뒤 활시위 당기기(2단계) → 손이 펴지면 발사 */
+      const threeH = H.filter((o) => isThree(o.info));
+      const openH = H.find((o) => isOpen(o.info));
+      const f = this.fuga;
+      if (f.state === 'idle') {
+        if (threeH.length >= 1) {
+          f.state = 'aim'; f.t = now; f.graceT = 0;
+          f.dist0 = threeH.length >= 2 ? wristDist(threeH[0].info, threeH[1].info) : 0;
+        }
+      } else if (f.state === 'aim') {
+        if (threeH.length === 0) {
+          f.state = 'idle';
+        } else {
+          const pulled = threeH.length >= 2 && wristDist(threeH[0].info, threeH[1].info) > Math.max(0.24, f.dist0 + T.fugaPullDist);
+          if ((now - f.t) >= T.fugaAimTime || pulled) { f.state = 'drawn'; f.graceT = 0; }
+        }
+      } else if (f.state === 'drawn') {
+        if (openH) {
+          // 화살을 잡고 있던 손이 펴지는 순간 발사!
+          events.push({ techId: 'fuga' });
+          f.state = 'idle'; f.t = 0; f.graceT = 0;
+          // 방금 편 손이 팔(cleave)로 오발되지 않도록, 손이 open을 벗어날 때까지 잠금
+          const st = this._st(openH.id);
+          st.cleaveHold = true;
+        } else if (threeH.length === 0) {
+          if (!f.graceT) f.graceT = now;
+          if (now - f.graceT > T.fugaReleaseGrace) { f.state = 'idle'; f.graceT = 0; }
+        } else {
+          f.graceT = 0;
+        }
+      }
+      this.chargeLevel = f.state === 'drawn' ? 2 : (f.state === 'aim' ? 1 : 0);
+      if (this.chargeLevel === 2) this.label = '활시위 완료 — 손 펴면 開 발사!';
+      else if (this.chargeLevel === 1) this.label = '활시위 당기는 중… (손 펴면 開)';
+
+      let firedFuga = events.some((e) => e.techId === 'fuga');
+
+      for (const { info: h, id } of H) {
+        const st = this._st(id);
+        seen.add(id); st.lastSeen = now; st.missingSince = 0;
+        const asp = h.aspect || 1.333;
+
+        /* ⑥ 해 — 검지손가락으로 허공 긋기 (긋는 방향 벡터 → 참격 각도) */
+        if (isPoint(h)) {
+          const tip = { x: h.indexTip.x * asp, y: h.indexTip.y };
+          if (!st.strokeAnchor) {
+            st.strokeAnchor = { x: tip.x, y: tip.y };
+            st.strokeLastPos = { x: tip.x, y: tip.y };
+            st.strokeLastT = now;
+          } else {
+            const moved = Math.hypot(tip.x - st.strokeLastPos.x, tip.y - st.strokeLastPos.y);
+            if (moved > 0.008) { st.strokeLastPos.x = tip.x; st.strokeLastPos.y = tip.y; st.strokeLastT = now; }
+            if (now - st.strokeLastT > T.strokeIdleReset) {
+              st.strokeAnchor.x = tip.x; st.strokeAnchor.y = tip.y;
+            }
+            const dx = tip.x - st.strokeAnchor.x;
+            const dy = tip.y - st.strokeAnchor.y;
+            if (Math.hypot(dx, dy) > T.strokeThreshold) {
+              // 화면(거울 미리보기) 기준: 사용자 시야 오른쪽 = -raw dx, 위 = -raw dy
+              const angle = Math.atan2(-dy, -dx);
+              events.push({ techId: 'dismantle', opts: { angle } });
+              st.strokeAnchor.x = tip.x; st.strokeAnchor.y = tip.y;
+            }
+          }
+        } else {
+          st.strokeAnchor = null; st.strokeLastPos = null; st.strokeLastT = 0;
+        }
+
+        /* ⑦ 팔 — 손바닥을 펴서 손가락 있는 쪽으로 상대 가리키기 */
+        const palmPointing = isOpen(h) && h.palmFacing > 0.45 && h.fingerDir.y < -0.05;
+        if (palmPointing) {
+          if (!st.cleaveHold && !firedFuga) {
+            st.cleaveHold = true;
+            events.push({ techId: 'cleave' });
+          }
+        } else {
+          st.cleaveHold = false;
+        }
+      }
+    }
+
+    /* 사라진 손 상태 정리: 손이 화면에서 사라지면 포즈 기반 상태는 즉시 해제(재무장),
+       짧게 놓친 뒤 돌아와도 전환 동작(펴기→접기 window 등)은 openT 로만 유지된다. */
+    for (const [id, st] of this.handStates) {
+      if (seen.has(id)) continue;
+      if (!st.missingSince) {
+        st.missingSince = now;
+        this._resetPoseTransient(st);
+      }
+      if (now - st.missingSince > T.handLostReset) this._resetTransient(st);
+      if (now - st.lastSeen > 5000) this.handStates.delete(id);
+    }
+
+    // 같은 프레임 중복 전환 이벤트 정리 (창·혁·딱밥·발사는 1회만; 해는 여러 각도 허용)
+    const dedup = [];
+    const once = new Set();
+    for (const ev of events) {
+      if (ev.techId === 'dismantle') { dedup.push(ev); continue; }
+      if (once.has(ev.techId)) continue;
+      once.add(ev.techId);
+      dedup.push(ev);
+    }
+
+    this.lastEvents = dedup;
+    return dedup;
+  }
 }
 
 /* ------------------------------------------------------------------ */
 export class HandTracker {
-  constructor({ video, previewCanvas, onGesture, onStatus, onPreviewText }) {
+  constructor({ video, previewCanvas, onGesture, onStatus, onPreviewText, onCharge }) {
     this.video = video;
     this.previewCanvas = previewCanvas;
     this.onGesture = onGesture || (() => {});
     this.onStatus = onStatus || (() => {});
     this.onPreviewText = onPreviewText || (() => {});
+    this.onCharge = onCharge || (() => {});
 
     this.characterId = 'gojo';
     this.status = 'off';
@@ -118,20 +422,17 @@ export class HandTracker {
     this._lastDetect = 0;
     this._lastVideoTime = -1;
 
-    // 디바운스 상태
-    this.lastKey = null;
-    this.sameCount = 0;
-    this.firedKey = null;
-    this.otherCount = 0;
-    this.requiredFrames = 5;
+    this.engine = new GestureEngine('gojo');
+    this._lastCharge = 0;
     this.lastGestureLabel = '';
+    this._lastPreviewText = '';
     this._lastStatusEmit = 0;
   }
 
-  setCharacter(id) { this.characterId = id; this._resetDebounce(); }
-
-  _resetDebounce() {
-    this.lastKey = null; this.sameCount = 0; this.firedKey = null; this.otherCount = 0;
+  setCharacter(id) {
+    this.characterId = id;
+    this.engine.setCharacter(id);
+    this._lastCharge = 0;
   }
 
   _emitStatus(status, message = '') {
@@ -146,7 +447,6 @@ export class HandTracker {
       this._emitStatus('unsupported', '이 브라우저에서는 카메라를 사용할 수 없습니다. 하단 수인 버튼을 사용하세요.');
       return;
     }
-    // HTTPS/localhost가 아니면 getUserMedia 불가
     if (!window.isSecureContext) {
       this._emitStatus('unsupported', '카메라는 HTTPS 주소에서만 켜집니다. 하단 수인 버튼을 사용하세요.');
       return;
@@ -199,7 +499,6 @@ export class HandTracker {
           minTrackingConfidence: 0.5
         });
       } catch (gpuErr) {
-        // GPU delegate 실패 시 CPU로 재시도
         landmarker = await vision.HandLandmarker.createFromOptions(fileset, {
           baseOptions: { modelAssetPath: MODEL_URL, delegate: 'CPU' },
           runningMode: 'VIDEO',
@@ -218,7 +517,7 @@ export class HandTracker {
     }
 
     this.running = true;
-    this._resetDebounce();
+    this.engine.reset();
     this._emitStatus('active', '손 인식을 켰습니다. 양손을 카메라에 보여주세요.');
     const loop = () => {
       if (!this.running) return;
@@ -241,6 +540,7 @@ export class HandTracker {
       this.landmarker = null;
     }
     this._clearPreview();
+    if (this._lastCharge !== 0) { this._lastCharge = 0; this.onCharge(0); }
     if (!keepStatus) this._emitStatus('off', '');
     else this.status = 'off';
   }
@@ -264,7 +564,6 @@ export class HandTracker {
     let result = null;
     try {
       if (video.currentTime === this._lastVideoTime) {
-        // 새 프레임이 없으면 이전 결과로 스켈레톤만 유지
         this._drawPreview(null);
         return;
       }
@@ -276,47 +575,58 @@ export class HandTracker {
     }
 
     const landmarkLists = (result && result.landmarks) || [];
+    const handedness = (result && (result.handedness || result.handednesses)) || [];
     const aspect = video.videoWidth && video.videoHeight ? video.videoWidth / video.videoHeight : 1.333;
-    const infos = landmarkLists.map((lm) => classifyHand(lm, aspect));
+    const infos = landmarkLists.map((lm, i) => {
+      const info = classifyHand(lm, aspect);
+      const hd = handedness[i];
+      const cat = Array.isArray(hd) ? hd[0] : hd;
+      let label = 'h' + i;
+      if (cat) {
+        const nm = cat.categoryName || cat.displayName;
+        if (nm) label = nm;
+        else if (cat.index === 0) label = 'Left';
+        else if (cat.index === 1) label = 'Right';
+      }
+      info.handedness = label;
+      return info;
+    });
 
-    // 손가락 표시용 2D 좌표(미러)
     this._lastLandmarks = landmarkLists;
     this._drawPreview(landmarkLists);
-
-    this._processGesture(infos, landmarkLists);
+    this._processGesture(infos);
   }
 
-  _processGesture(infos, landmarkLists) {
-    const key = recognizeGesture(infos, this.characterId);
+  _processGesture(infos) {
+    const now = performance.now();
+    const events = this.engine.update(infos, now);
 
-    if (key === this.lastKey) this.sameCount++;
-    else { this.lastKey = key; this.sameCount = 1; }
-
-    if (key && key !== this.firedKey) this.otherCount++;
-    else this.otherCount = 0;
-
-    if (key && !this.firedKey && this.sameCount >= this.requiredFrames) {
-      const tech = techniqueForGesture(this.characterId, key);
-      if (tech) {
-        this.firedKey = key;
-        this.lastGestureLabel = GESTURE_LIBRARY[key] ? GESTURE_LIBRARY[key].short : key;
-        this.onGesture(tech.id);
-      }
+    // 기술 발동 (전환 순간 즉시 · 중첩 가능 · 잠금 없음)
+    for (const ev of events) {
+      const tech = getTechnique(this.characterId, ev.techId);
+      if (!tech) continue;
+      const g = GESTURE_LIBRARY[tech.gestureId];
+      this.lastGestureLabel = g ? g.short : ev.techId;
+      this.onGesture(tech.id, ev.opts || null);
     }
-    // 포즈를 풀거나 다른 포즈로 바꾸면 재무장
-    if (this.firedKey && key !== this.firedKey && this.otherCount >= 2) {
-      this.firedKey = null;
-      this.sameCount = 0;
+
+    // 차지(개 활시위) 상태 콜백
+    const charge = this.engine.chargeLevel || 0;
+    if (charge !== this._lastCharge) {
+      this._lastCharge = charge;
+      this.onCharge(charge);
     }
 
     // 프리뷰 텍스트
     let text = '';
     if (!infos.length) text = '손을 카메라에 보여주세요';
-    else if (key && GESTURE_LIBRARY[key]) {
-      const tech = techniqueForGesture(this.characterId, key);
-      text = `${GESTURE_LIBRARY[key].short} → ${tech ? tech.name : ''}`;
+    else if (this.engine.label) text = this.engine.label;
+    else if (events.length && events[0].techId) {
+      const tech = getTechnique(this.characterId, events[0].techId);
+      const g = tech ? GESTURE_LIBRARY[tech.gestureId] : null;
+      text = g && tech ? `${g.short} → ${tech.name}` : (tech ? tech.name : '');
     } else {
-      const names = { open: '손바닥', fist: '주먹', v: 'V', knife: '손날', point: '검지', other: '…' };
+      const names = { open: '손바닥', fist: '주먹', three: '세 손가락', point: '검지', mr: '중지·약지', other: '…' };
       text = `감지: ${infos.map((i) => names[i.cls] || i.cls).join(' + ')}`;
     }
     if (text !== this._lastPreviewText) {
@@ -331,7 +641,6 @@ export class HandTracker {
     const ctx = c.getContext('2d');
     const W = c.width, H = c.height;
     ctx.save();
-    // 좌우 반전(거울) 미리보기
     ctx.translate(W, 0);
     ctx.scale(-1, 1);
     ctx.clearRect(0, 0, W, H);
@@ -339,13 +648,11 @@ export class HandTracker {
       ctx.drawImage(this.video, 0, 0, W, H);
     } catch (e) { /* noop */ }
     ctx.restore();
-    // 어둡게
     ctx.fillStyle = 'rgba(4,8,16,0.28)';
     ctx.fillRect(0, 0, W, H);
 
     if (landmarks && landmarks.length) {
       for (const lm of landmarks) {
-        // 미러 좌표로 변환
         const pts = lm.map((p) => ({ x: (1 - p.x) * W, y: p.y * H }));
         ctx.strokeStyle = 'rgba(120,225,255,0.9)';
         ctx.lineWidth = 1.6;

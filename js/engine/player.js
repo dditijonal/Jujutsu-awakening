@@ -30,23 +30,72 @@ function dampAngle(cur, target, lambda, dt) {
 }
 
 /* ------------------------------------------------------------------ */
-/*  손가락 패턴 (굽힘 정도 0=폄 ~ 1.5=주먹)                              */
+/*  손가락 패턴 (굽힘 정도 0=폄 ~ 1.5=주먹) — v2.0.0 수인 9종 대응          */
 /* ------------------------------------------------------------------ */
 const PATTERNS = {
-  relaxed: { curls: [0.55, 0.62, 0.68, 0.74], thumb: 0.35, spread: 0.25 },
-  open:    { curls: [0.04, 0.04, 0.05, 0.06], thumb: 0.05, spread: 1.0 },
-  fist:    { curls: [1.42, 1.45, 1.45, 1.42], thumb: 1.05, spread: 0.1 },
-  v:       { curls: [0.04, 0.04, 1.45, 1.45], thumb: 0.95, spread: 0.85 },
-  knife:   { curls: [0.03, 0.03, 0.04, 0.05], thumb: 1.15, spread: 0.0 },
-  point:   { curls: [0.04, 1.45, 1.45, 1.45], thumb: 1.0, spread: 0.15 }
+  relaxed:     { curls: [0.55, 0.62, 0.68, 0.74], thumb: 0.35, spread: 0.25 },
+  open:        { curls: [0.04, 0.04, 0.05, 0.06], thumb: 0.05, spread: 1.0 },
+  fist:        { curls: [1.42, 1.45, 1.45, 1.42], thumb: 1.05, spread: 0.1 },
+  point:       { curls: [0.04, 1.45, 1.45, 1.45], thumb: 1.0, spread: 0.15 },
+  three:       { curls: [0.04, 0.04, 1.45, 1.45], thumb: 0.05, spread: 0.45 },
+  twist:       { curls: [1.30, 0.55, 1.35, 1.40], thumb: 0.55, spread: 0.05 },
+  flick:       { curls: [0.04, 0.70, 1.25, 1.35], thumb: 0.38, spread: 0.55 },
+  middle_ring: { curls: [1.45, 0.04, 0.04, 1.45], thumb: 1.0, spread: 0.15 }
 };
 
-/* 포즈: 각 손의 카메라 로컬 위치(pos)와 회전(rot, YXZ 순서), 손가락 패턴 */
+/* 포즈: 각 손의 카메라 로컬 위치(pos)와 회전(rot, YXZ 순서), 손가락 패턴
+ * v2.0.0 — 9개 수인에 맞춘 1인칭 3D 손 포즈 */
 const POSE_TABLE = {
   idle: {
     L: { pos: [-0.32, -0.32, -0.50], rot: [-0.08, -0.30, -0.18], pattern: 'relaxed' },
     R: { pos: [0.32, -0.32, -0.50], rot: [-0.08, 0.30, 0.18], pattern: 'relaxed' }
   },
+  /* 고죠 ① 무하한 — 양손 다 쫙 펴서 카메라에 비추기 */
+  both_open_front: {
+    L: { pos: [-0.215, -0.10, -0.54], rot: [1.16, -0.06, 0.02], pattern: 'open' },
+    R: { pos: [0.215, -0.10, -0.54], rot: [1.16, 0.06, -0.02], pattern: 'open' }
+  },
+  /* 고죠 ② 창 — 손바닥을 폈다가 주먹으로 접기 */
+  open_to_fist: {
+    L: null,
+    R: { pos: [0.24, -0.15, -0.50], rot: [0.98, 0.08, 0.02], pattern: 'fist' }
+  },
+  /* 고죠 ③ 혁 — 검지 일자로 들었다가 삿대질 찌르기 */
+  point_thrust: {
+    L: null,
+    R: { pos: [0.20, -0.12, -0.50], rot: [1.05, 0.05, 0.0], pattern: 'point' }
+  },
+  /* 고죠 ④ 허식 자 — 딱밤 치기 */
+  flick: {
+    L: null,
+    R: { pos: [0.19, -0.11, -0.48], rot: [1.08, 0.10, 0.05], pattern: 'flick' }
+  },
+  /* 고죠 ⑤ 무량공처 — 엄지·중지 꼬기 */
+  twist: {
+    L: null,
+    R: { pos: [0.20, -0.12, -0.48], rot: [1.05, 0.12, 0.10], pattern: 'twist' }
+  },
+  /* 스쿠나 ⑥ 해 — 검지로 허공 긋기 */
+  stroke: {
+    L: null,
+    R: { pos: [0.22, -0.13, -0.52], rot: [1.02, 0.25, 0.55], pattern: 'point' }
+  },
+  /* 스쿠나 ⑦ 팔 — 손바닥을 펴서 손가락 쪽으로 가리키기 */
+  palm_point: {
+    L: null,
+    R: { pos: [0.23, -0.13, -0.54], rot: [1.12, 0.08, 0.02], pattern: 'open' }
+  },
+  /* 스쿠나 ⑧ 개 — 세 손가락 활시위 당기기 */
+  bow_draw: {
+    L: { pos: [-0.15, -0.12, -0.62], rot: [1.05, -0.10, 0.04], pattern: 'three' },
+    R: { pos: [0.26, -0.14, -0.34], rot: [0.72, 0.45, 0.50], pattern: 'three' }
+  },
+  /* 스쿠나 ⑨ 복마어주자 — 양손 맞대되 검지·새끼 접고 중지·약지 펴기 */
+  pray_middle_ring: {
+    L: { pos: [-0.062, -0.15, -0.45], rot: [1.42, -1.38, 0.0], pattern: 'middle_ring' },
+    R: { pos: [0.062, -0.15, -0.45], rot: [1.42, 1.38, 0.0], pattern: 'middle_ring' }
+  },
+  /* 공용 */
   open: {
     L: null,
     R: { pos: [0.25, -0.14, -0.56], rot: [1.15, 0.10, 0.02], pattern: 'open' }
@@ -55,31 +104,44 @@ const POSE_TABLE = {
     L: null,
     R: { pos: [0.24, -0.15, -0.50], rot: [0.98, 0.08, 0.02], pattern: 'fist' }
   },
-  v: {
-    L: null,
-    R: { pos: [0.21, -0.13, -0.52], rot: [1.02, 0.10, 0.08], pattern: 'v' }
-  },
-  knife: {
-    L: null,
-    R: { pos: [0.27, -0.16, -0.55], rot: [1.12, 0.48, 0.42], pattern: 'knife' }
-  },
-  bow: {
-    L: { pos: [-0.17, -0.12, -0.62], rot: [1.05, -0.12, 0.06], pattern: 'point' },
-    R: { pos: [0.27, -0.12, -0.32], rot: [0.62, 0.42, 0.55], pattern: 'fist' }
-  },
-  both_v: {
-    L: { pos: [-0.125, -0.12, -0.50], rot: [1.05, -0.26, 0.10], pattern: 'v' },
-    R: { pos: [0.125, -0.12, -0.50], rot: [1.05, 0.26, -0.10], pattern: 'v' }
-  },
-  both_knife: {
-    L: { pos: [-0.10, -0.14, -0.46], rot: [1.14, -0.92, -0.22], pattern: 'knife' },
-    R: { pos: [0.10, -0.14, -0.46], rot: [1.14, 0.92, 0.22], pattern: 'knife' }
-  },
   pray: {
     L: { pos: [-0.062, -0.15, -0.45], rot: [1.42, -1.38, 0.0], pattern: 'open' },
     R: { pos: [0.062, -0.15, -0.45], rot: [1.42, 1.38, 0.0], pattern: 'open' }
   }
 };
+
+/** 피부·옷감 미세 요철용 절차적 범프 텍스처 */
+function makeNoiseBumpTexture(size, strength, seed) {
+  const c = document.createElement('canvas');
+  c.width = size; c.height = size;
+  const ctx = c.getContext('2d');
+  const img = ctx.createImageData(size, size);
+  const d = img.data;
+  let s = seed || 1;
+  const rnd = () => { s = (s * 16807) % 2147483647; return (s & 0xffff) / 0xffff; };
+  for (let i = 0; i < d.length; i += 4) {
+    const n = 128 + (rnd() - 0.5) * strength * 255;
+    d[i] = d[i + 1] = d[i + 2] = clamp(n, 0, 255);
+    d[i + 3] = 255;
+  }
+  ctx.putImageData(img, 0, 0);
+  // 주름/결 줄무늬
+  ctx.globalAlpha = 0.25;
+  for (let i = 0; i < 26; i++) {
+    ctx.strokeStyle = rnd() > 0.5 ? '#ffffff' : '#000000';
+    ctx.lineWidth = 0.6 + rnd() * 1.4;
+    ctx.beginPath();
+    const y = rnd() * size;
+    ctx.moveTo(0, y);
+    ctx.bezierCurveTo(size * 0.3, y + (rnd() - 0.5) * 18, size * 0.7, y + (rnd() - 0.5) * 18, size, y + (rnd() - 0.5) * 10);
+    ctx.stroke();
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.anisotropy = 4;
+  t.needsUpdate = true;
+  return t;
+}
 
 function makeGlowTexture() {
   const S = 128;
@@ -162,19 +224,30 @@ export class Player {
   /*  3D 양손 모델                                                     */
   /* ================================================================ */
   _buildHands() {
+    // 피부·옷감 절차적 범프 텍스처 (관절·주름 디테일)
+    this.skinBump = makeNoiseBumpTexture(128, 0.32, 7719);
+    this.clothBump = makeNoiseBumpTexture(128, 0.55, 31415);
+    this.clothBump.repeat.set(3, 8);
+    this.skinBump.repeat.set(2, 2);
     this.handMats = {
-      skin: new THREE.MeshStandardMaterial({ color: 0xf3d3c1, roughness: 0.62, metalness: 0.02, emissive: 0x000000 }),
-      sleeve: new THREE.MeshStandardMaterial({ color: 0x0d1424, roughness: 0.85, metalness: 0.02 }),
-      cuff: new THREE.MeshStandardMaterial({ color: 0x4cc9ff, roughness: 0.5, metalness: 0.15, emissive: 0x000000 }),
-      dark: new THREE.MeshStandardMaterial({ color: 0x141414, roughness: 0.7, metalness: 0.05 })
+      skin: new THREE.MeshStandardMaterial({ color: 0xf3d3c1, roughness: 0.58, metalness: 0.02, emissive: 0x000000, bumpMap: this.skinBump, bumpScale: 0.6 }),
+      sleeve: new THREE.MeshStandardMaterial({ color: 0x0d1424, roughness: 0.82, metalness: 0.02, bumpMap: this.clothBump, bumpScale: 1.2 }),
+      cuff: new THREE.MeshStandardMaterial({ color: 0x4cc9ff, roughness: 0.45, metalness: 0.18, emissive: 0x000000, bumpMap: this.clothBump, bumpScale: 0.8 }),
+      dark: new THREE.MeshStandardMaterial({ color: 0x141414, roughness: 0.7, metalness: 0.05 }),
+      nail: new THREE.MeshStandardMaterial({ color: 0xdfe9f5, roughness: 0.28, metalness: 0.05 })
     };
     this.handGeos = {
-      palm: new THREE.BoxGeometry(0.094, 0.032, 0.102),
-      finger: new THREE.CapsuleGeometry(0.0165, 0.062, 3, 6),
-      thumb: new THREE.CapsuleGeometry(0.0185, 0.05, 3, 6),
-      forearm: new THREE.CapsuleGeometry(0.052, 0.34, 3, 8),
-      cuff: new THREE.CylinderGeometry(0.057, 0.06, 0.055, 10),
-      tattoo: new THREE.TorusGeometry(0.054, 0.009, 5, 12)
+      palm: new THREE.BoxGeometry(0.094, 0.030, 0.102),
+      palmBack: new THREE.SphereGeometry(0.047, 10, 8),
+      finger: new THREE.CapsuleGeometry(0.0165, 0.062, 3, 8),
+      thumb: new THREE.CapsuleGeometry(0.0185, 0.05, 3, 8),
+      forearm: new THREE.CapsuleGeometry(0.052, 0.34, 4, 10),
+      cuff: new THREE.CylinderGeometry(0.057, 0.06, 0.055, 12),
+      tattoo: new THREE.TorusGeometry(0.054, 0.009, 5, 14),
+      knuckle: new THREE.SphereGeometry(0.0185, 8, 6),
+      joint: new THREE.SphereGeometry(0.0165, 8, 6),
+      nail: new THREE.BoxGeometry(0.019, 0.004, 0.03),
+      wrist: new THREE.SphereGeometry(0.045, 10, 8)
     };
     this.handGeos.finger.rotateX(Math.PI / 2);
     this.handGeos.thumb.rotateX(Math.PI / 2);
@@ -204,34 +277,68 @@ export class Player {
     const root = new THREE.Group();     // 손목 기준
     root.rotation.order = 'YXZ';
 
-    // 손등/손바닥
+    // 손등/손바닥 (둥근 손바닥 볼륨 + 손목 관절)
     const palm = new THREE.Mesh(geos.palm, mats.skin);
     palm.position.set(0, 0, -0.055);
     palm.castShadow = false;
     root.add(palm);
+    const palmBack = new THREE.Mesh(geos.palmBack, mats.skin);
+    palmBack.position.set(0, 0.006, -0.052);
+    palmBack.scale.set(1.0, 0.42, 1.08);
+    root.add(palmBack);
+    const wristBall = new THREE.Mesh(geos.wrist, mats.skin);
+    wristBall.position.set(0, 0.004, 0.004);
+    wristBall.scale.set(1.0, 0.86, 0.8);
+    root.add(wristBall);
 
-    // 손가락 4개 (pivot 그룹, -z 방향으로 뻗음)
+    // 손가락 4개 (pivot 그룹, -z 방향으로 뻗음) — 손가락뿌리 관절·중간 관절·손톱 추가
     const fingerX = [-0.033, -0.011, 0.011, 0.033]; // [검지, 중지, 약지, 새끼] (오른손 기준, 엄지=-x 쪽)
     const fingers = [];
     for (let i = 0; i < 4; i++) {
       const pivot = new THREE.Group();
       pivot.position.set(fingerX[i] * side, 0.004, -0.104);
       const len = i === 3 ? 0.072 : (i === 0 ? 0.086 : 0.096);
-      const seg = new THREE.Mesh(geos.finger, mats.skin);
-      seg.scale.set(1, 1, len / 0.094);
-      seg.position.set(0, 0, -len / 2 - 0.012);
-      pivot.add(seg);
+      // 손가락뿌리 관절 (주먹 손등 너클)
+      const knuckle = new THREE.Mesh(geos.knuckle, mats.skin);
+      knuckle.position.set(0, 0.006, -0.002);
+      pivot.add(knuckle);
+      // 근위절골 (첫 마디)
+      const seg1 = new THREE.Mesh(geos.finger, mats.skin);
+      seg1.scale.set(1, 1, (len * 0.54) / 0.094);
+      seg1.position.set(0, 0, -len * 0.27 - 0.006);
+      pivot.add(seg1);
+      // 중간 관절
+      const joint = new THREE.Mesh(geos.joint, mats.skin);
+      joint.position.set(0, 0.001, -len * 0.54);
+      pivot.add(joint);
+      // 원위절골 (끝 마디)
+      const seg2 = new THREE.Mesh(geos.finger, mats.skin);
+      seg2.scale.set(0.94, 0.94, (len * 0.54) / 0.094);
+      seg2.position.set(0, 0, -len * 0.80 - 0.004);
+      pivot.add(seg2);
+      // 손톱 (손등 쪽)
+      const nail = new THREE.Mesh(geos.nail, mats.nail);
+      nail.position.set(0, 0.0125, -len * 0.88);
+      nail.rotation.x = 0.12;
+      pivot.add(nail);
       root.add(pivot);
       fingers.push({ pivot, baseX: fingerX[i] * side, spreadAngle: (i - 1.5) * 0.12 * side });
     }
 
-    // 엄지
+    // 엄지 (뿌리 관절 + 두 마디 + 손톱)
     const thumbPivot = new THREE.Group();
     thumbPivot.position.set(0.048 * side, -0.006, -0.03);
     thumbPivot.rotation.set(-0.35, 0.78 * side, 0.45 * side);
+    const thumbBase = new THREE.Mesh(geos.knuckle, mats.skin);
+    thumbBase.position.set(0, 0, -0.004);
+    thumbPivot.add(thumbBase);
     const thumbSeg = new THREE.Mesh(geos.thumb, mats.skin);
     thumbSeg.position.set(0, 0, -0.045);
     thumbPivot.add(thumbSeg);
+    const thumbNail = new THREE.Mesh(geos.nail, mats.nail);
+    thumbNail.position.set(0, 0.0145, -0.072);
+    thumbNail.scale.set(1.12, 1, 1.05);
+    thumbPivot.add(thumbNail);
     root.add(thumbPivot);
 
     // 팔뚝 (소매) — 손목에서 카메라 쪽(+z)으로
@@ -285,6 +392,7 @@ export class Player {
     this.handMats.cuff.color.setHex(arm.cuff);
     this.handMats.skin.color.setHex(arm.skin);
     this.handMats.dark.color.setHex(arm.tattoo ?? 0x141414);
+    this.handMats.nail.color.setHex(arm.nail ?? 0xdfe9f5);
     for (const side of ['L', 'R']) {
       const h = this.hands[side];
       const isSukuna = character.id === 'sukuna';

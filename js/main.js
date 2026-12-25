@@ -157,7 +157,8 @@ async function boot() {
     tracker = new HandTracker({
       video: $('cam-video'),
       previewCanvas: $('cam-canvas'),
-      onGesture: (techId) => castTechnique(techId, 'hand'),
+      onGesture: (techId, opts) => castTechnique(techId, 'hand', opts),
+      onCharge: (level) => { if (techniques) techniques.setFugaCharge(level); },
       onStatus: (status, message) => onTrackStatus(status, message),
       onPreviewText: (text) => { const l = $('cam-label'); if (l) l.textContent = text; }
     });
@@ -275,7 +276,8 @@ function bindUI() {
       const n = parseInt(e.code.slice(5), 10);
       const c = getCharacter(state.characterId);
       if (n >= 1 && n <= c.techniques.length) {
-        castTechnique(c.techniques[n - 1].id, 'key');
+        const t = c.techniques[n - 1];
+        castTechnique(t.id, 'key', slashOptsFor(t.id));
       }
     }
   });
@@ -395,7 +397,7 @@ function buildGesturePad() {
     b.addEventListener('pointerdown', (e) => {
       e.preventDefault();
       b.classList.add('pressed');
-      castTechnique(t.id, 'pad');
+      castTechnique(t.id, 'pad', slashOptsFor(t.id));
     });
     const rel = () => b.classList.remove('pressed');
     b.addEventListener('pointerup', rel);
@@ -411,10 +413,18 @@ function applyPadVisibility() {
 }
 
 /* ------------------------- 기술 발동 / 연출 ------------------------- */
-function castTechnique(techId, source = 'ui') {
+/** 스와이프 방향이 없는 입력(수인 패드·숫자키)용 참격 각도: 가로/세로/대각선 무작위 */
+const SLASH_ANGLES = [0, Math.PI / 2, -Math.PI / 2, Math.PI / 4, -Math.PI / 4, 3 * Math.PI / 4, -3 * Math.PI / 4];
+function slashOptsFor(techId) {
+  if (techId !== 'dismantle') return undefined;
+  const angle = SLASH_ANGLES[Math.floor(Math.random() * SLASH_ANGLES.length)];
+  return { angle };
+}
+
+function castTechnique(techId, source = 'ui', opts = undefined) {
   if (state.screen !== 'play' || state.modal || !techniques) return;
   if (audio) audio.unlock();
-  techniques.cast(techId);
+  techniques.cast(techId, opts || {});
 }
 
 function showTechniqueFlash(tech) {
@@ -586,7 +596,7 @@ function bossMenuHtml() {
     </div>`).join('') : '';
 
   return `<div class="modal-head"><h3>주령 소환</h3><button class="modal-close" data-action="close" aria-label="닫기">✕</button></div>
-    <p class="m-note">눈앞의 지면에 즉시 소환됩니다. 체력바·승패·점수는 없으며, 아무리 부숴도 분쇄 후 다시 일어섭니다.</p>
+    <p class="m-note">눈앞의 지면에 즉시 소환됩니다. 체력바·승패·점수는 없으며, 충분히 맞으면 산산조각 폭발과 함께 완전히 사라집니다.</p>
     <div class="m-col" style="margin-top:10px">${list}</div>
     <div class="m-section-title">소환된 주령 (${bosses ? bosses.bosses.length : 0})</div>
     ${summoned || '<p class="m-note">아직 소환된 주령이 없습니다.</p>'}
@@ -803,7 +813,7 @@ function installDebugHook() {
     get bosses() { return bosses; },
     get tracker() { return tracker; },
     get renderer() { return renderer; },
-    cast: (techId) => castTechnique(techId, 'debug'),
+    cast: (techId, opts) => castTechnique(techId, 'debug', opts || slashOptsFor(techId)),
     spawnBoss: (typeId) => {
       if (state.modal) closeModalAfterPlayAction();
       const o = new THREE.Vector3(); const d = new THREE.Vector3();

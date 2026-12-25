@@ -8,8 +8,17 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="JUJUTSU" />
   <meta name="theme-color" content="#070912" />
-  <meta name="description" content="JUJUTSU: AWAKENING — 1인칭 주술 샌드박스. 고죠 사토루와 료멘 스쿠나가 되어 도시를 무너뜨리는 무료 웹 게임." />
+  <meta name="description" content="JUJUTSU: AWAKENING v2 — 1인칭 주술 샌드박스. 고죠 사토루와 료멘 스쿠나가 되어 도시를 무너뜨리는 무료 웹 게임." />
   <title>JUJUTSU: AWAKENING</title>
+  <!-- 후처리(EffectComposer/UnrealBloomPass/OutputPass) CDN 모듈이 'three' 를 해석할 수 있게 import map 제공 (미지원 브라우저는 렌더러가 자동 폴백) -->
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.min.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.169.0/examples/jsm/"
+    }
+  }
+  </script>
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/png" href="./icons/icon-192.png" />
   <link rel="apple-touch-icon" href="./icons/icon-192.png" />

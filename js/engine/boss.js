@@ -3,10 +3,13 @@
  * ==============================================================================
  * · 플레이어가 바라보는 위치(지면)에 즉시 소환 / 개별 제거 / 전체 제거
  * · 데이터 주도: BOSS_TYPES 에 정의된 3종(특급 주령 · 팔척검 식신 · 고죠 환영)
- * · 다관절 3D 모델 + 이동/추적 + 고유 공격 패턴 + 피격 리액션(넉백 · 경직 · 분쇄)
- * · 체력바·승패·점수는 존재하지 않습니다. 아무리 맞아도 분쇄 후 다시 일어섭니다.
+ * · 다관절 3D 모델 + 이동/추적 + 고유 공격 패턴 + 피격 리액션(넉백 · 경직)
+ * · v2.0.0: 충분한 피격이 누적되거나 치명타/영역전개/허식 자/개 직격을 맸으면
+ *   산산조각 폭발·연기 이펙트와 함께 씬에서 완전히 소멸합니다. (재조립 없음 — 한 번 죽으면 끝)
+ * · 체력바·수치 표시·점수·승패 화면은 존재하지 않습니다. (내부 수치로만 소멸 판정)
  */
 import * as THREE from '../vendor/three.js';
+import { createBossCombatState, applyBossHit } from './combat.js';
 
 function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
 function rand(a, b) { return a + Math.random() * (b - a); }
@@ -361,14 +364,17 @@ export class Boss {
     this.t = Math.random() * 10;
     this.appearT = 0;
     this.stagger = 0;
-    this.shatterT = 0;
-    this.shatterDur = 1;
     this.hitChain = 0;
     this.hitChainT = 0;
     this.attackCd = rand(0.8, 1.6);
     this.attackT = 0;       // 윈드업 카운트다운
     this.attacking = false;
     this.moveAmt = 0;
+    // 내부 소멸 수치 (화면에 표시하지 않음)
+    this.combat = createBossCombatState();
+    this.dying = false;
+    this.deathT = 0;
+    this.deathDur = 1.15;
     this.group.scale.setScalar(0.2);
   }
 
@@ -380,9 +386,9 @@ export class Boss {
     this.vel.z += dir.z * p * 0.45;
   }
 
-  /** 기술 피격 리액션 */
+  /** 기술 피격 리액션 — 누적 피해가 차거나 치명타면 완전 소멸 */
   applyHit(info = {}) {
-    if (!this.alive) return;
+    if (!this.alive || this.dying) return;
     const force = info.force ?? 12;
     let dx = this.group.position.x - (info.fromX ?? this.group.position.x - 1);
     let dz = this.group.position.z - (info.fromZ ?? this.group.position.z);
@@ -390,105 +396,134 @@ export class Boss {
     if (len < 0.001) { dx = rand(-1, 1); dz = rand(-1, 1); } else { dx /= len; dz /= len; }
     const dir = { x: dx, z: dz };
 
-    if (info.kind === 'void') {
-      // 정보 과부하: 움직임 정지 + 긴 경직
-      this.stagger = Math.max(this.stagger, 2.1);
-      this.attacking = false;
-      this.attackT = 0;
-      this.vel.x = 0; this.vel.z = 0;
+    const res = applyBossHit(this.combat, info);
+    if (res.dead) {
+      this.die(dir, info);
       return;
     }
 
+    // 생존: 넉백 + 경직
     this.hitChain++;
     this.hitChainT = 1.25;
     this.knockback(dir, Math.max(6, force));
-
-    if (force >= 18 || this.hitChain >= 3) {
-      // 분쇄 리액션
-      this.startShatter(1.5 + Math.min(0.9, force * 0.02), dir);
-    } else {
-      this.stagger = Math.max(this.stagger, 0.5);
-      this.attacking = false;
-      this.attackT = 0;
-    }
+    this.stagger = Math.max(this.stagger, force >= 18 ? 0.85 : 0.5);
+    this.attacking = false;
+    this.attackT = 0;
+    if (this.manager.audio) this.manager.audio.hit(force >= 18 ? 0.9 : 0.5);
   }
 
-  startShatter(dur, dir) {
-    this.shatterT = dur;
-    this.shatterDur = dur;
+  /** 완전 소멸 — 산산조각 폭발 + 연기, 씬에서 영구 제거 (재조립 없음) */
+  die(dir, info = {}) {
+    if (!this.alive || this.dying) return;
+    this.dying = true;
+    this.alive = false;
+    this.deathT = 0;
     this.stagger = 0;
     this.attacking = false;
     this.attackT = 0;
-    // 파편 흩어짐 방향 (보스 밖으로 + 무작위)
+    this.vel.x = 0; this.vel.z = 0;
+
+    // 파츠별 폭발 속도/회전 (사방으로 흩어지며 축소·소멸)
     for (const p of this.parts) {
-      const vx = rand(-1, 1) + (dir ? dir.x * 0.8 : 0);
-      const vy = rand(-0.3, 1.0);
-      const vz = rand(-1, 1) + (dir ? dir.z * 0.8 : 0);
+      const vx = rand(-1, 1) + (dir ? dir.x * 0.9 : 0);
+      const vy = rand(-0.15, 1.1);
+      const vz = rand(-1, 1) + (dir ? dir.z * 0.9 : 0);
       const l = Math.hypot(vx, vy, vz) || 1;
-      p.sx = vx / l; p.sy = vy / l; p.sz = vz / l;
-      p.srx = rand(-2.2, 2.2); p.sry = rand(-2.2, 2.2); p.srz = rand(-2.2, 2.2);
+      const sp = rand(7, 16);
+      p.dx = (vx / l) * sp;
+      p.dy = (vy / l) * sp + rand(2.5, 7);
+      p.dz = (vz / l) * sp;
+      p.srx = rand(-7, 7); p.sry = rand(-7, 7); p.srz = rand(-7, 7);
     }
-    if (this.manager.audio) this.manager.audio.hit(1.0);
+
+    const pos = this.group.position;
+    const D = this.manager.destruction;
+    const cy = (this.body ? this.body.position.y : 0) + this.chestY;
+    D.spawnFlash({ x: pos.x, y: cy, z: pos.z }, 1.0, 8, 0xffffff, 0.28, 0.95);
+    D.spawnFlash({ x: pos.x, y: cy, z: pos.z }, 1.4, 9, this.type.color, 0.42, 0.9);
+    D.spawnRing({ x: pos.x, y: 0.12, z: pos.z }, 0.6, this.radius * 5.2, this.type.color, 0.7, 0.9);
+    D.spawnRing({ x: pos.x, y: 0.12, z: pos.z }, 0.4, this.radius * 3.4, 0xffffff, 0.5, 0.7);
+    D.spawnRing({ x: pos.x, y: cy, z: pos.z }, 0.5, this.radius * 3.2, 0xffffff, 0.45, 0.55);
+    for (let i = 0; i < 36; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const rr = rand(0.5, this.radius * 1.2);
+      D.spawnDust(pos.x + Math.cos(a) * rr, rand(0.5, this.height), pos.z + Math.sin(a) * rr, {
+        color: 0x3d3540, life: rand(0.9, 2.2), size0: 1.6, size1: rand(5, 9), alpha: 0.55,
+        vx: Math.cos(a) * rand(1, 4), vy: rand(0.5, 2.5), vz: Math.sin(a) * rand(1, 4), drag: 1.2, gravity: 0.2
+      });
+    }
+    for (let i = 0; i < 44; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const sp = rand(4, 18);
+      D.spawnGlow(pos.x + rand(-1.5, 1.5), cy + rand(-2, 2), pos.z + rand(-1.5, 1.5), {
+        color: i % 2 ? 0xffffff : this.type.color, vx: Math.cos(a) * sp, vy: rand(1, 10), vz: Math.sin(a) * sp,
+        life: rand(0.4, 1.1), size0: rand(0.5, 1.4), size1: 0.05, alpha: 1, drag: 1.8, gravity: 3
+      });
+    }
+    for (let i = 0; i < 14; i++) {
+      const a = Math.random() * Math.PI * 2;
+      D.spawnDebris(pos.x + rand(-1.5, 1.5), cy + rand(-2, 2), pos.z + rand(-1.5, 1.5), {
+        vx: Math.cos(a) * rand(4, 12), vy: rand(3, 12), vz: Math.sin(a) * rand(4, 12),
+        size: rand(0.35, 0.9), color: 0x2a2230, spin: 6, life: rand(4, 7)
+      });
+    }
+    if (this.manager.audio) {
+      if (this.manager.audio.bossDeath) this.manager.audio.bossDeath();
+      else this.manager.audio.hit(1.0);
+      this.manager.audio.collapse();
+    }
+    if (this.manager.player && this.manager.player.addShake) this.manager.player.addShake(0.7);
+    this.manager._emitChange();
   }
 
-  _restoreParts() {
+  _updateDeath(dt) {
+    this.deathT += dt;
+    const k = Math.min(1, this.deathT / this.deathDur);
+    const ease = 1 - Math.pow(1 - k, 2);
     for (const p of this.parts) {
-      p.mesh.position.set(p.bx, p.by, p.bz);
-      p.mesh.rotation.set(p.brx, p.bry, p.brz);
-    }
-  }
-
-  _updateShatter(dt) {
-    this.shatterT -= dt;
-    const p = clamp(1 - this.shatterT / this.shatterDur, 0, 1);
-    const amount = Math.sin(p * Math.PI) * 2.3 + p * 0.4;
-    for (const part of this.parts) {
-      part.mesh.position.set(
-        part.bx + part.sx * amount,
-        part.by + part.sy * amount,
-        part.bz + part.sz * amount
+      p.mesh.position.set(
+        p.bx + (p.dx || 0) * ease * 1.1,
+        p.by + (p.dy || 0) * ease * 1.1 - ease * ease * 2.5,
+        p.bz + (p.dz || 0) * ease * 1.1
       );
-      part.mesh.rotation.set(
-        part.brx + part.srx * amount * 0.5,
-        part.bry + part.sry * amount * 0.5,
-        part.brz + part.srz * amount * 0.5
-      );
+      p.mesh.rotation.set(p.brx + (p.srx || 0) * ease, p.bry + (p.sry || 0) * ease, p.brz + (p.srz || 0) * ease);
+      const s = Math.max(0.001, 1 - k * k);
+      p.mesh.scale.setScalar(s);
     }
-    if (Math.random() < 0.5) {
+    if (Math.random() < 0.7) {
       const pos = this.group.position;
       this.manager.destruction.spawnDust(
-        pos.x + rand(-2, 2), rand(1, this.height * 0.8), pos.z + rand(-2, 2),
-        { color: 0x3d3540, life: rand(0.6, 1.4), size0: 1.4, size1: 5.5, alpha: 0.5, vy: rand(0, 1.5) }
+        pos.x + rand(-2, 2), rand(1, this.height * 0.9), pos.z + rand(-2, 2),
+        { color: 0x3d3540, life: rand(0.6, 1.4), size0: 1.5, size1: 6, alpha: 0.45, vy: rand(0.2, 1.5) }
       );
-      if (Math.random() < 0.4) {
+      if (Math.random() < 0.5) {
         this.manager.destruction.spawnGlow(
           pos.x + rand(-2.2, 2.2), rand(0.8, this.height * 0.7), pos.z + rand(-2.2, 2.2),
-          { color: this.type.color, vx: rand(-4, 4), vy: rand(1, 5), vz: rand(-4, 4), life: rand(0.3, 0.8), size0: rand(0.4, 0.9), size1: 0.04, alpha: 0.95 }
+          { color: this.type.color, vx: rand(-4, 4), vy: rand(1, 5), vz: rand(-4, 4), life: rand(0.3, 0.8), size0: rand(0.4, 0.9), size1: 0.04, alpha: 0.9 }
         );
       }
     }
-    if (this.shatterT <= 0) {
-      this.shatterT = 0;
-      this._restoreParts();
-      this.stagger = 0.35;
+    if (k >= 1) {
+      // 씬에서 완전히 제거 (조용히 dispose + 목록에서 제거)
+      this.manager.removeBoss(this, true);
     }
   }
 
   update(dt, playerPos, player) {
-    if (!this.alive) return;
+    if (!this.alive && !this.dying) return;
     this.t += dt;
+
+    // 소멸 중 — 흩어져 사라지는 연출만 진행 후 씬에서 제거
+    if (this.dying) {
+      this._updateDeath(dt);
+      return;
+    }
 
     // 등장 스케일
     if (this.appearT < 0.55) {
       this.appearT += dt;
       const k = clamp(this.appearT / 0.55, 0, 1);
       this.group.scale.setScalar(0.2 + 0.8 * (1 - Math.pow(1 - k, 2)));
-    }
-
-    // 분쇄 중
-    if (this.shatterT > 0) {
-      this._updateShatter(dt);
-      return;
     }
 
     // 체인 타이머
@@ -735,6 +770,7 @@ export class Boss {
 
   dispose() {
     this.alive = false;
+    this.dying = false;
     this.manager.scene.remove(this.group);
     this.group.traverse((o) => {
       if (o.isMesh) {
@@ -881,7 +917,7 @@ export class BossManager {
   getBossesInSphere(center, radius) {
     const out = [];
     for (const b of this.bosses) {
-      if (!b.alive) continue;
+      if (!b.alive || b.dying) continue;
       const d = Math.hypot(b.group.position.x - center.x, b.group.position.z - center.z);
       if (d <= radius + b.radius) out.push(b);
     }
@@ -893,8 +929,8 @@ export class BossManager {
     if (!this.bosses.length) return 0;
     const force = info.force ?? 12;
     let hits = 0;
-    for (const b of this.bosses) {
-      if (!b.alive) continue;
+    for (const b of this.bosses.slice()) {
+      if (!b.alive || b.dying) continue;
       const bx = b.group.position.x;
       const by = b.body.position.y + b.chestY;
       const bz = b.group.position.z;
@@ -923,6 +959,7 @@ export class BossManager {
       if (!hit) continue;
       hits++;
       b.applyHit({ ...info, fromX: hx, fromZ: hz, force });
+      if (b.dying) continue; // 완전 소멸 연출은 die() 가 처리
       // 타격 이펙트
       if (info.kind !== 'void') {
         this.destruction.spawnFlash({ x: bx, y: by, z: bz }, 0.5, 2.6, b.type.color, 0.22, 0.85);

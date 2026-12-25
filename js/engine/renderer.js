@@ -1,8 +1,12 @@
 /*
- * JUJUTSU: AWAKENING — 렌더링 엔진 (Three.js)
+ * JUJUTSU: AWAKENING — 렌더링 엔진 (Three.js) · v2.0.0
  * ============================================================
  * - ACES Filmic 톤매핑 + sRGB 출력
- * - 절차적 하늘 셰이더(그라데이션 + 태양 + 구름), 안개, 방향성 그림자
+ * - 절차적 하늘 셰이더(대기 산란 + 태양 + 구름), FogExp2(사실적인 지수 안개), 방향성 그림자
+ * - 3점 조명(태양 키라이트 + 하늘 필 + 림라이트) + HemisphereLight 균형
+ * - PMREMGenerator 절차적 환경맵 → 유리·금속·젖은 아스팔트 반사 리얼리티 대폭 향상
+ * - 후처리: EffectComposer + UnrealBloomPass + OutputPass (CDN 동적 import, 실패 시 자동 폴백)
+ *   · 화질 프리셋 Low 에서는 블룸 OFF(직접 렌더)로 iPad 성능 보호
  * - 화질 프리셋 Low / Medium / High (iPad 발열·프레임에 맞춰 조절)
  * - 영역전개 분위기(무량공처=보라 우주 / 복마어주자=핏빛)를 부드럽게 보간
  */
@@ -14,33 +18,45 @@ export const QUALITY_PRESETS = {
     pixelRatioCap: 1.15,
     shadowMapSize: 1024,
     skyDetail: 0.55,
-    fogNear: 90,
-    fogFar: 420,
+    fogDensity: 0.0036,
     debrisScale: 0.55,
     dustScale: 0.55,
-    maxLights: 0
+    maxLights: 0,
+    fxLights: 1,
+    bloom: false,
+    bloomStrength: 0,
+    bloomRadius: 0.4,
+    bloomThreshold: 0.82
   },
   medium: {
     label: 'Medium (추천 · iPad)',
     pixelRatioCap: 1.6,
     shadowMapSize: 2048,
     skyDetail: 0.85,
-    fogNear: 130,
-    fogFar: 540,
+    fogDensity: 0.0028,
     debrisScale: 0.8,
     dustScale: 0.8,
-    maxLights: 1
+    maxLights: 1,
+    fxLights: 3,
+    bloom: true,
+    bloomStrength: 0.52,
+    bloomRadius: 0.55,
+    bloomThreshold: 0.8
   },
   high: {
     label: 'High (최고 화질)',
     pixelRatioCap: 2.0,
     shadowMapSize: 4096,
     skyDetail: 1.0,
-    fogNear: 170,
-    fogFar: 680,
+    fogDensity: 0.0022,
     debrisScale: 1.0,
     dustScale: 1.0,
-    maxLights: 2
+    maxLights: 2,
+    fxLights: 5,
+    bloom: true,
+    bloomStrength: 0.78,
+    bloomRadius: 0.62,
+    bloomThreshold: 0.76
   }
 };
 
@@ -95,30 +111,34 @@ const SKY_FRAG = /* glsl */`
   void main() {
     vec3 dir = normalize(vDir);
     float h = clamp(dir.y, -1.0, 1.0);
+    vec3 sunN = normalize(uSunDir);
+    float sunDot = max(dot(dir, sunN), 0.0);
 
-    // 하늘 그라데이션
-    float up = pow(clamp(h, 0.0, 1.0), 0.48);
+    // ---- 대기 산란 그라데이션 (지평선 근처가 밝고 따뜻함) ----
+    float up = pow(clamp(h, 0.0, 1.0), 0.46);
     vec3 sky = mix(uHorizon, uTop, up);
-    sky = mix(uGround, sky, smoothstep(-0.08, 0.02, h));
+    // 미(微)산란: 태양 방향 지평선이 붉게 물듦 (Rayleigh/Mie 근사)
+    float haze = pow(1.0 - clamp(abs(h), 0.0, 1.0), 6.0);
+    sky += uSunIntensity * haze * (0.16 + 0.42 * pow(sunDot, 3.0)) * vec3(1.0, 0.72, 0.46);
+    sky = mix(uGround, sky, smoothstep(-0.10, 0.025, h));
 
     // 태양 원반 + 후광
-    float sunDot = max(dot(dir, normalize(uSunDir)), 0.0);
     float disc = smoothstep(0.9993, 0.9998, sunDot);
     float halo = pow(sunDot, 36.0) * 0.42 + pow(sunDot, 5.0) * 0.16;
     sky += uSunIntensity * (disc * vec3(1.0, 0.96, 0.86) * 2.6 + halo * vec3(1.0, 0.82, 0.6));
 
-    // 구름 (평면 투영 + fbm 스크롤)
+    // 구름 (평면 투영 + fbm 스크롤, 두 겹)
     if (h > 0.015) {
       vec2 uv = dir.xz / (dir.y + 0.22);
       uv *= 1.25;
       uv += vec2(uTime * 0.006, uTime * 0.002);
       float n = fbm(uv * 1.4);
       float n2 = fbm(uv * 3.3 + 4.0);
-      float cloud = smoothstep(0.52, 0.86, n * 0.72 + n2 * 0.34);
+      float cloud = smoothstep(0.50, 0.86, n * 0.72 + n2 * 0.34);
       cloud *= smoothstep(0.015, 0.16, h);
       float shade = smoothstep(0.35, 0.95, n2);
-      vec3 cc = mix(uCloudColor * 0.72, uCloudColor * 1.12, shade);
-      cc += pow(sunDot, 8.0) * 0.25 * vec3(1.0, 0.85, 0.7);
+      vec3 cc = mix(uCloudColor * 0.70, uCloudColor * 1.14, shade);
+      cc += pow(sunDot, 8.0) * 0.28 * vec3(1.0, 0.85, 0.7);
       sky = mix(sky, cc, cloud * 0.82);
     }
 
@@ -152,31 +172,31 @@ export class RendererEngine {
     this.renderer.setClearColor(0x0b1220, 1);
 
     this.scene = new THREE.Scene();
-    this.scene.fog = new THREE.Fog(0x9db6d2, 130, 540);
+    // 사실적인 지수 안개(FogExp2)
+    this.scene.fog = new THREE.FogExp2(0x9db6d2, 0.0028);
 
     this.camera = new THREE.PerspectiveCamera(72, 1, 0.08, 1500);
     this.camera.rotation.order = 'YXZ';
     this.camera.position.set(0, 1.68, 8);
-    this.scene.add(this.camera); // 1인칭 손 모델이 카메라의 자식으로 렌더되려면 씬에 포함되어야 함
+    this.scene.add(this.camera);
 
-    // ---- 태양 / 조명 ----
+    // ---- 태양 / 3점 조명 ----
     this.sunDir = new THREE.Vector3(0.42, 0.72, 0.30).normalize();
     this.base = {
       fogColor: new THREE.Color(0x9db6d2),
-      fogNear: 130,
-      fogFar: 540,
+      fogDensity: 0.0028,
       skyTop: new THREE.Color(0x1e4f9c),
       skyHorizon: new THREE.Color(0xcfe2f3),
       ground: new THREE.Color(0x5b6470),
       cloud: new THREE.Color(0xffffff),
       exposure: 1.06,
       sunIntensity: 2.7,
-      hemiIntensity: 0.9
+      hemiIntensity: 0.8
     };
-    // 영역전개 분위기 목표값 (보간용)
     this.moodTarget = this._moodPreset(null);
     this.moodCurrent = this._moodPreset(null);
 
+    // ① 키 라이트 (태양, 그림자)
     this.hemi = new THREE.HemisphereLight(0xcfe2ff, 0x3c3f4a, this.base.hemiIntensity);
     this.scene.add(this.hemi);
 
@@ -193,10 +213,15 @@ export class RendererEngine {
     this.scene.add(this.sun);
     this.scene.add(this.sun.target);
 
-    // 반대편의 약한 하늘빛 필 라이트 (그림자 없음)
-    this.fill = new THREE.DirectionalLight(0x8fb6ff, 0.45);
+    // ② 필 라이트 (하늘 반대편, 그림자 없음)
+    this.fill = new THREE.DirectionalLight(0x8fb6ff, 0.42);
     this.fill.position.set(-40, 60, -50);
     this.scene.add(this.fill);
+
+    // ③ 림 라이트 (뒤쪽 윤곽, 도시 실루엣 강조)
+    this.rim = new THREE.DirectionalLight(0xcfe0ff, 0.32);
+    this.rim.position.set(-this.sunDir.x * 60, 34, -this.sunDir.z * 60);
+    this.scene.add(this.rim);
 
     // ---- 하늘 돔 ----
     this.skyUniforms = {
@@ -223,6 +248,9 @@ export class RendererEngine {
     this.sky.renderOrder = -10;
     this.scene.add(this.sky);
 
+    // ---- PMREM 환경맵 (절차적 하늘+도시 반사) ----
+    this._buildEnvironment();
+
     this._quality = QUALITY_PRESETS[settings.quality] || QUALITY_PRESETS.medium;
     this._resolutionScale = 1;
     this.width = 1;
@@ -230,8 +258,121 @@ export class RendererEngine {
     this._shadowFocus = new THREE.Vector3();
     this._moodName = null;
 
+    // ---- 후처리(EffectComposer + UnrealBloomPass + OutputPass) — CDN 동적 import, 실패 시 자동 폴백 ----
+    this.composer = null;
+    this.bloomPass = null;
+    this._postReady = false;
+    this._initPostFx();
+
     this.applyQuality(settings.quality || 'medium', settings.shadows !== false);
     this.resize();
+  }
+
+  /** PMREMGenerator: 하늘 그라데이션 + 태양 + 도시 블록이 반사된 환경맵 */
+  _buildEnvironment() {
+    try {
+      const c = document.createElement('canvas');
+      c.width = 64; c.height = 256;
+      const ctx = c.getContext('2d');
+      const g = ctx.createLinearGradient(0, 0, 0, 256);
+      g.addColorStop(0.0, '#1e4f9c');
+      g.addColorStop(0.34, '#5d8fd0');
+      g.addColorStop(0.5, '#cfe2f3');
+      g.addColorStop(0.52, '#8f9aa6');
+      g.addColorStop(0.7, '#4c545e');
+      g.addColorStop(1.0, '#2a2d33');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, 64, 256);
+      // 구름 밝은 띠
+      ctx.fillStyle = 'rgba(255,255,255,0.35)';
+      ctx.fillRect(0, 96, 64, 24);
+      const tex = new THREE.CanvasTexture(c);
+      tex.colorSpace = THREE.SRGBColorSpace;
+
+      const envScene = new THREE.Scene();
+      const dome = new THREE.Mesh(
+        new THREE.SphereGeometry(40, 24, 16),
+        new THREE.MeshBasicMaterial({ map: tex, side: THREE.BackSide })
+      );
+      envScene.add(dome);
+
+      // 태양 원반 (강한 하이라이트 반사)
+      const sunMesh = new THREE.Mesh(
+        new THREE.SphereGeometry(3.2, 12, 10),
+        new THREE.MeshBasicMaterial({ color: new THREE.Color(8, 7.4, 6.4) })
+      );
+      sunMesh.position.copy(this.sunDir).multiplyScalar(30);
+      envScene.add(sunMesh);
+
+      // 지평선의 도시 블록 실루엣 (다양한 반사 색)
+      const cols = [0x2d5a8a, 0x6a7d95, 0xb9c6d6, 0x8a6a4e, 0x3a4a66, 0xdfe9f5, 0x27313f];
+      for (let i = 0; i < 20; i++) {
+        const a = (i / 20) * Math.PI * 2 + 0.2;
+        const h = 4 + (i % 5) * 2.6;
+        const m = new THREE.Mesh(
+          new THREE.BoxGeometry(3.2 + (i % 3), h, 3.2),
+          new THREE.MeshBasicMaterial({ color: cols[i % cols.length] })
+        );
+        m.position.set(Math.cos(a) * 20, -6 + h / 2, Math.sin(a) * 20);
+        envScene.add(m);
+      }
+
+      const pmrem = new THREE.PMREMGenerator(this.renderer);
+      const rt = pmrem.fromScene(envScene, 0.035, 0.1, 120);
+      this.scene.environment = rt.texture;
+      if ('environmentIntensity' in this.scene) this.scene.environmentIntensity = 0.62;
+      this.envRT = rt;
+      pmrem.dispose();
+      envScene.traverse((o) => {
+        if (o.geometry) o.geometry.dispose();
+        if (o.material) { if (o.material.map) o.material.map.dispose(); o.material.dispose(); }
+      });
+      tex.dispose();
+    } catch (err) {
+      console.warn('[Renderer] 환경맵 생성 실패(무시):', err);
+    }
+  }
+
+  async _initPostFx() {
+    try {
+      const [{ EffectComposer }, { RenderPass }, { UnrealBloomPass }, { OutputPass }] = await Promise.all([
+        import('three/addons/postprocessing/EffectComposer.js'),
+        import('three/addons/postprocessing/RenderPass.js'),
+        import('three/addons/postprocessing/UnrealBloomPass.js'),
+        import('three/addons/postprocessing/OutputPass.js')
+      ]);
+      const composer = new EffectComposer(this.renderer);
+      const renderPass = new RenderPass(this.scene, this.camera);
+      composer.addPass(renderPass);
+      const size = this.renderer.getSize(new THREE.Vector2());
+      const bloomPass = new UnrealBloomPass(new THREE.Vector2(size.x || 1024, size.y || 768), 0.52, 0.55, 0.8);
+      composer.addPass(bloomPass);
+      composer.addPass(new OutputPass());
+      this.composer = composer;
+      this.bloomPass = bloomPass;
+      this._postReady = true;
+      this._syncComposer();
+    } catch (err) {
+      console.warn('[Renderer] 후처리(EffectComposer/Bloom) 로드 실패 — 기본 렌더로 폴백:', err && err.message ? err.message : err);
+      this.composer = null;
+      this.bloomPass = null;
+      this._postReady = false;
+    }
+  }
+
+  _syncComposer() {
+    if (!this.composer) return;
+    const dpr = Math.min(window.devicePixelRatio || 1, this._quality.pixelRatioCap) * this._resolutionScale;
+    this.composer.setPixelRatio(dpr);
+    this.composer.setSize(this.width, this.height);
+    if (this.bloomPass) {
+      const q = this._quality;
+      const moodBoost = this._moodName ? 1.25 : 1.0;
+      this.bloomPass.strength = q.bloom ? q.bloomStrength * moodBoost : 0;
+      this.bloomPass.radius = q.bloomRadius;
+      this.bloomPass.threshold = q.bloomThreshold;
+      this.bloomPass.enabled = !!q.bloom;
+    }
   }
 
   _moodPreset(name) {
@@ -240,8 +381,7 @@ export class RendererEngine {
     if (name === 'void') {
       return {
         fogColor: new THREE.Color(0x07031a),
-        fogNear: 12,
-        fogFar: 190,
+        fogDensity: 0.0085,
         skyTop: new THREE.Color(0x03010c),
         skyHorizon: new THREE.Color(0x2a1466),
         ground: new THREE.Color(0x0a0620),
@@ -254,8 +394,7 @@ export class RendererEngine {
     if (name === 'shrine') {
       return {
         fogColor: new THREE.Color(0x2a0508),
-        fogNear: 16,
-        fogFar: 240,
+        fogDensity: 0.0068,
         skyTop: new THREE.Color(0x120103),
         skyHorizon: new THREE.Color(0x7a0d14),
         ground: new THREE.Color(0x1b0305),
@@ -267,8 +406,7 @@ export class RendererEngine {
     }
     return {
       fogColor: b.fogColor.clone(),
-      fogNear: this._quality ? this._quality.fogNear : b.fogNear,
-      fogFar: this._quality ? this._quality.fogFar : b.fogFar,
+      fogDensity: this._quality ? this._quality.fogDensity : b.fogDensity,
       skyTop: b.skyTop.clone(),
       skyHorizon: b.skyHorizon.clone(),
       ground: b.ground.clone(),
@@ -285,6 +423,7 @@ export class RendererEngine {
     if (mood === this._moodName) return;
     this._moodName = mood;
     this.moodTarget = this._moodPreset(mood);
+    this._syncComposer();
   }
 
   get mood() { return this._moodName; }
@@ -306,12 +445,11 @@ export class RendererEngine {
     }
     this.skyUniforms.uDetail.value = q.skyDetail;
     this.renderer.shadowMap.needsUpdate = true;
-    // 현재 분위기가 일반 하늘이면 안개 거리 갱신
     if (!this._moodName) {
       this.moodTarget = this._moodPreset(null);
-      this.base.fogNear = q.fogNear;
-      this.base.fogFar = q.fogFar;
+      this.base.fogDensity = q.fogDensity;
     }
+    this._syncComposer();
     this.setResolutionScale(this._resolutionScale);
   }
 
@@ -333,6 +471,11 @@ export class RendererEngine {
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(w, h, false);
+    if (this.composer) {
+      const dpr = Math.min(window.devicePixelRatio || 1, this._quality.pixelRatioCap) * this._resolutionScale;
+      this.composer.setPixelRatio(dpr);
+      this.composer.setSize(w, h);
+    }
   }
 
   /** 그림자 카메라를 플레이어 주변으로 이동 */
@@ -357,15 +500,13 @@ export class RendererEngine {
       lerpHexColor(c.skyHorizon, c.skyHorizon, t.skyHorizon, k);
       lerpHexColor(c.ground, c.ground, t.ground, k);
       lerpHexColor(c.cloud, c.cloud, t.cloud, k);
-      c.fogNear += (t.fogNear - c.fogNear) * k;
-      c.fogFar += (t.fogFar - c.fogFar) * k;
+      c.fogDensity += (t.fogDensity - c.fogDensity) * k;
       c.exposure += (t.exposure - c.exposure) * k;
       c.sunIntensity += (t.sunIntensity - c.sunIntensity) * k;
       c.hemiIntensity += (t.hemiIntensity - c.hemiIntensity) * k;
 
       this.scene.fog.color.copy(c.fogColor);
-      this.scene.fog.near = c.fogNear;
-      this.scene.fog.far = c.fogFar;
+      this.scene.fog.density = c.fogDensity;
       this.renderer.toneMappingExposure = c.exposure;
       this.sun.intensity = c.sunIntensity;
       this.hemi.intensity = c.hemiIntensity;
@@ -378,11 +519,18 @@ export class RendererEngine {
   }
 
   render() {
+    // 후처리 준비 완료 + 프리셋이 블룸 허용(Medium/High)일 때만 컴포저 사용, 그 외/실패 시 직접 렌더
+    if (this._postReady && this.composer && this._quality.bloom) {
+      this.composer.render();
+      return;
+    }
     this.renderer.render(this.scene, this.camera);
   }
 
   dispose() {
     try {
+      if (this.envRT) this.envRT.dispose();
+      if (this.composer && this.composer.dispose) this.composer.dispose();
       this.renderer.dispose();
     } catch (e) { /* noop */ }
   }

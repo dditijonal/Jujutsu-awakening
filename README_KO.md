@@ -1,11 +1,42 @@
-# JUJUTSU: AWAKENING — v1
+# JUJUTSU: AWAKENING — v2.0.0
 
 > **1인칭 주술 샌드박스 웹앱** — 고죠 사토루와 료멘 스쿠나가 되어 현대 도시를 무너뜨리는 게임.
 > 예산 0원 · 무료 오픈소스만 사용 · **iPad Safari(HTTPS)** 에서 바로 실행되는 순수 웹앱(PWA).
 
 - 체력바 ❌ · 경험치 ❌ · 레벨 ❌ · 점수 ❌ · 퀘스트 ❌ · 쿨타임 ❌ · 승리/패배 화면 ❌
-- 모든 기술은 **제한 없이 연속 발동**합니다. (도메인 계열만 같은 수인을 다시 쓰면 해제)
-- 유료 API · 유료 에셋 · 유료 서버 **0원**. Three.js(CDN) + MediaPipe Hands(CDN) + 캔버스 절차적 텍스처 + Web Audio 절차적 효과음.
+- 모든 기술은 **제한 없이 중첩 연속 발동**합니다. (같은 기술도 바로바로 무한 연사 — 딜레이/잠금 없음)
+- 모든 공격기는 **사거리 무제한** — 건물·도로·프롭·주령에 실제로 부딪히는 그 지점이 사거리입니다. (하늘로 쏘면 1,200m 뒤 자동 정리)
+- 유료 API · 유료 에셋 · 유료 서버 **0원**. Three.js(CDN) + MediaPipe Hands(CDN) + 캔버스 절차적 PBR 텍스처 + Web Audio 절차적 효과음.
+
+---
+
+## v2.0.0 변경 내역 (사용자 플레이테스트 피드백 반영)
+
+1. **그래픽 대폭 현실화**
+   - 건물 파사드: 알베도 + 범프 + 러프니스 + 발광(에미시브) PBR 아틀라스(1024px) — 커튼월 유리 반사·창틀·블라인드·층간 슬래브·콘크리트 오염·벽돌·창턱 디테일.
+   - 1층 상가·간판·불빛: 한글 간판 16종(라멘·편의점·카페·약국·치킨·노래방·PC방…) 상점 파사드 병합 메시 + 발광(블룸과 연동).
+   - 옥상 디테일: 난간(파라펫)·에어컨 실외기(팬 디스크)·안테나·물탱크·옥상 계단실 (InstancedMesh).
+   - 도로·보도: 아스팔트 입자·타이어 자국·보수 패치·균열·기름 얼룩 + **젖은 반사(러프니스 맵 웅덩이)**, 보도 타일 범프/러프니스, 맨홀 뚜껑·테두리, 블록 연석.
+   - 조명/분위기: 태양 키라이트 + 하늘 필 + 림라이트 + HemisphereLight 균형, **FogExp2** 지수 안개, 대기 산란 스카이돔, **PMREMGenerator 절차적 환경맵**(유리·금속·젖은 노면 반사).
+   - **후처리**: `EffectComposer + UnrealBloomPass + OutputPass` (three@0.169.0 CDN 동적 import, import map). 로드 실패 시 자동으로 기본 렌더 폴백. **Low 화질에서는 블룸 OFF** (iPad 성능 보호).
+   - 1인칭 3D 양손: 손가락 뿌리/중간 관절·손톱·손목 볼륨·피부/옷감 절차적 범프 텍스처.
+2. **VFX & SFX 리얼리티**
+   - 모든 기술: 다층 코어(백열 코어 + 오브 + 외곽 헤일로/링) + 스파크·잔광 + **동적 PointLight**(주변 건물이 기술 색으로 물듦).
+   - 창(흡인 와류·나선 꼬리·손→중심 빛줄기), 혁(충격파 굴절링·백열 코어·와이어 셸·불꽃 잔해), 허식 자(보라 플라즈마 코어·나선 에너지·관통 빔 잔상), 무량공처(성운·정보선 링·별빛·색반전), 해(뾰족한 크레센트 참격·스파크·긋는 방향 회전), 팔(다중 절단선·이중 아크), 개(화염 화살·연기 궤적·**불꽃 버섯구름**·잔불), 복마어주자(디테일한 붉은 신사·등롱·금장 지붕·핏빛 안개·연속 참격).
+   - 파편·연기·먼지 파티클: **소프트 원형 그라데이션 스프라이트 텍스처**(네모 점 제거).
+   - SFX: **서브베이스 킥 + 필터드 노이즈 크랙/폭발 + 피치 스윕 + 스테레오 패닝 + 컨볼루션 리버브(3.2초) + 파편 붕괴음 + 영역전개 저주파 공명 드론** 다층 레이어.
+3. **주령(보스) — 한 번 죽으면 완전히 사라짐**
+   - 충분한 피격이 누적되거나 치명타(반발력 34 이상)/영역전개(무량공처·복마어주자)/허식 자 직격/개 직격을 맞으면 **산산조각 폭발 + 연기**와 함께 씬에서 완전 제거됩니다. (v1의 재조립 없음)
+   - 체력바·데미지 숫자·점수·승패 화면은 여전히 없습니다. (내부 수치로만 소멸 판정)
+4. **기술 후 딜레이 완전 제거 — 같은 기술도 바로바로 무한 연사**
+   - `active` 체크·`firedKey` 잠금·디바운스·쿨타임성 타이머 전부 제거. 전환 동작(펴기→접기, 딱밥, 찌르기, 긋기, 활시위 놓기)은 **전환 순간 즉시** 발동.
+   - 손을 풀거나(neutral) 다음 전환 동작이 들어오면 **즉시 재무장**. 여러 기술이 앞선 이펙트가 끝나기 전에도 **중첩 발사**됩니다.
+   - 도메인 계열은 재발동 시 해제(토글)가 아니라 **즉시 재전개(재시작)**됩니다.
+5. **모든 공격기 사거리 무제한**
+   - 기존 창 15m · 혁 13m · 허식 자 170m · 해 42m · 팔 9m · 개 110m 고정 사거리 제거.
+   - `world.raycast()` + 보스 레이캐스트로 건물 셀·도로·프롭·보스 중 **실제로 먼저 부딪히는 지점**이 사거리. 허식 자·개는 투사체가 충돌할 때까지 직진. 아무것도 안 맞으면 1,200m 뒤 정리.
+6. **9개 수인 전면 교체** (아래 표 참고) + 하단 수인 버튼 패드도 새 수인 설명과 연동(해는 가로/세로/대각선 무작위 각도, 카메라 손동작은 긋는 방향 각도) + 1인칭 3D 손 포즈 갱신.
+7. **캐시 갱신 (`CACHE_VERSION = 'ja-v2.0.0'`) · README · 단위 검사(`scripts/test-v2.mjs`) 추가.**
 
 ---
 
@@ -13,27 +44,30 @@
 
 ```
 jujutsu-awakening/
-├─ index.html                화면 골격 (부팅 · 시작 · 캐릭터 선택 · 최소 HUD · 모달)
+├─ index.html                화면 골격 + import map (후처리 CDN 모듈용)
 ├─ styles.css                iPad 가로/세로 · safe-area · HUD 최소화 스타일
 ├─ manifest.json             PWA 매니페스트 (홈 화면에 추가 가능)
-├─ sw.js                     Service Worker (앱 파일 + CDN 런타임 캐시)
-├─ package.json              "type": "module" + npm run check / serve 스크립트
+├─ sw.js                     Service Worker (ja-v2.0.0 캐시 · 앱 파일 + CDN 런타임 캐시)
+├─ package.json              "type": "module" + npm run check / test / serve
 ├─ icons/                    icon-192.png · icon-512.png (절차 생성)
 ├─ scripts/
-│   └─ check.mjs             정적 검증 스크립트 (구문 · import · id · manifest)
+│   ├─ check.mjs             정적 검증 스크립트 (구문 · import · id · manifest · sw 목록)
+│   └─ test-v2.mjs           v2 단위 검사 (레이캐스트 · 보스 소멸 · 수인 9종 상태머신 · 구조 검사)
 └─ js/
    ├─ main.js                부팅 · UI · 게임 루프 · FPS 자동 조절 · 메뉴
-   ├─ vendor/three.js        Three.js CDN 재수출(shim) — 버전은 이 파일 한 줄만 고치면 됨
-   ├─ config/characters.js   ★ 캐릭터 · 기술 · 수인 데이터 (새 캐릭터는 여기에 추가)
+   ├─ vendor/three.js        Three.js CDN 재수출(shim)
+   ├─ config/characters.js   ★ 캐릭터 · 기술 · 수인 데이터
    └─ engine/
-      ├─ renderer.js         Three.js 씬, ACES Filmic 톤매핑, 하늘 셰이더(태양·구름), 그림자, 화질 프리셋
-      ├─ world.js            절차적 도시(건물 셀 InstancedMesh, 도로·횡단보도·가로등·차·공원·로비 타워·지하 B4), 충돌, 붕괴, 리셋
-      ├─ destruction.js      파괴 시스템 (파편 풀, 먼지/불꽃 파티클, 충격파 링, 섬광, 크레이터/그을음 데칼)
-      ├─ player.js           1인칭 컨트롤러 (터치 조이스틱·드래그 시야, WASD, 점프, 비행, 3D 양손 + 수인 포즈 + 오라)
-      ├─ handTracking.js     MediaPipe HandLandmarker 양손 21관절 → 수인 판별 (디바운스, 카메라 프리뷰)
-      ├─ techniques.js       고죠 5 + 스쿠나 4 = 9개 기술의 고유 3D 이펙트/파괴/카메라/사운드
-      ├─ boss.js             주령 3종 데이터 + 다관절 모델 + AI/공격/투사체 + 피격(넉백·경직·분쇄) + 소환/제거
-      └─ audio.js            Web Audio 절차적 효과음 (리버브 포함, 외부 음원 0)
+      ├─ renderer.js         Three.js 씬, ACES 톤매핑, 하늘 셰이더, FogExp2, 3점 조명, PMREM 환경맵, 블룸 후처리(폴백), 화질 프리셋
+      ├─ world.js            절차적 도시 + PBR 텍스처(파사드·아스팔트·보도) + 상가/옥상/맨홀/연석 + 충돌 + raycast + 붕괴/리셋
+      ├─ raycast.js          (신규) 광선-AABB/구 교점 순수 수학 (사거리 무제한 판정)
+      ├─ combat.js           (신규) 주령 소멸 판정 순수 로직 (내부 수치)
+      ├─ destruction.js      파괴 시스템 (파편 풀, 소프트 스프라이트 먼지/불꽃, 충격파 링, 섬광, 크레이터/그을음 데칼)
+      ├─ player.js           1인칭 컨트롤러 + 3D 양손(관절·손톱·범프) + v2 수인 포즈
+      ├─ handTracking.js     MediaPipe HandLandmarker + v2 GestureEngine (9종 수인 상태머신, 잠금 없음)
+      ├─ techniques.js       9개 기술의 고유 VFX/파괴/카메라/사운드 + 동적 PointLight + 무제한 사거리
+      ├─ boss.js             주령 3종 + AI/공격/투사체 + 피격(넉백·경직) + 완전 소멸
+      └─ audio.js            Web Audio 다층 절차적 효과음 (서브킥·크랙·파편·리버브)
 ```
 
 ---
@@ -49,19 +83,18 @@ python3 -m http.server 8080      # 또는 npm run serve
 > `localhost`는 HTTPS 없이도 카메라(`getUserMedia`)가 허용됩니다. PC에서는 마우스 클릭 → PointerLock으로 시야 회전, WASD 이동, Space 점프, F 키 비행, 숫자 1~5 기술 발동.
 
 ### B. GitHub Pages 무료 배포 (3단계 · iPad Safari용 HTTPS)
-1. **저장소 만들기** — github.com에서 새 저장소(Public)를 만들고 이 폴더 안의 파일 전체를 업로드합니다. (GitHub 웹의 **Add file → Upload files** 로 끌어다 놓아도 됩니다.)
+1. **저장소 만들기** — github.com에서 새 저장소(Public)를 만들고 이 폴더 안의 파일 전체를 업로드합니다.
 2. **Pages 켜기** — 저장소 **Settings → Pages** → *Build and deployment* 에서 **Source: Deploy from a branch**, **Branch: main / (root)** 선택 → **Save**.
 3. **주소 열기** — 1~2분 뒤 `https://<아이디>.github.io/<저장소이름>/` 를 iPad Safari에서 엽니다. 공유 → **홈 화면에 추가**를 누르면 전체 화면 앱처럼 실행됩니다.
 
-> 대안: **Cloudflare Pages**(무료) — 저장소 연결 후 빌드 명령 없이 루트를 배포하면 끝. 또는 아무 정적 호스팅(Netlify Drop 등)에 폴더를 끌어다 놓아도 동작합니다.
 > ※ `index.html` 을 파일 앱에서 직접 여는 방식(file://)은 ES 모듈 보안 정책 때문에 동작하지 않습니다. 반드시 http/https 주소로 여세요.
 
 ### C. iPad Safari 카메라(손 인식) 허용 안내
 1. 게임에 들어간 뒤 오른쪽 위 **`카메라`** 버튼(또는 **설정 → 손 인식**)을 누릅니다.
-2. Safari 상단(또는 주소창 왼쪽)에 **"카메라 사용을 허용하시겠습니까?"** 창이 뜨면 **허용**을 누릅니다.
-3. 왼쪽 위에 **작은 카메라 프리뷰(스켈레톤 오버레이)** 가 나타나고, 손을 카메라에 보여주면 손가락 관절이 그려집니다.
-4. 한 번 거부했거나 화면이 안 뜨면: iPad **설정 → 앱 → Safari → 카메라** 를 **허용**으로 바꾸고 페이지를 새로고침하세요.
-5. 카메라 권한이 거부되었거나, 헤드리스·구형 기기·네트워크 문제로 MediaPipe 모델을 못 불러오면 **즉시 안내 문구가 뜨고**, 화면 하단의 **수인 버튼 패드**로 9개 기술을 모두 그대로 사용할 수 있습니다.
+2. Safari에서 **"카메라 사용을 허용하시겠습니까?"** 창이 뜨면 **허용**을 누릅니다.
+3. 왼쪽 위에 **작은 카메라 프리뷰(스켈레톤 오버레이)** 가 나타나고, 손을 카메라에 보여주면 관절이 그려집니다. 프리뷰 아래 텍스트가 현재 인식 중인 수인/차지 상태를 알려줍니다.
+4. 한 번 거부했거나 화면이 안 뜨면: iPad **설정 → 앱 → Safari → 카메라** 를 **허용**으로 바꾸고 새로고침하세요.
+5. 카메라 권한이 거부되었거나, 구형 기기·네트워크 문제로 MediaPipe 모델을 못 불러오면 **즉시 안내 문구가 뜨고**, 화면 하단의 **수인 버튼 패드**로 9개 기술을 모두 그대로 사용할 수 있습니다.
 6. 손 인식을 켠 상태에서도 하단 패드는 그대로 동작합니다. (설정 → 수인 버튼 패드로 숨길 수 있음)
 
 ---
@@ -79,33 +112,33 @@ python3 -m http.server 8080      # 또는 npm run serve
 | 메뉴 | 상단 `캐릭터` `주령` `카메라` `설정` | 같은 버튼 · `Esc`로 닫기 |
 
 - HUD는 조준점 점 하나 + 상단 최소 버튼 4개 + 하단 수인 패드 + 기술명 플래시만 있습니다. **체력바·미니맵·점수 없음.**
-- 비행 중 이동은 **바라보는 방향**으로 날아가고, `▲/▼`로 상승·하강합니다.
 - 건물 옥상에 착륙할 수 있고, 1층 로비 안(공원 북쪽 **LOBBY** 빌딩)과 공원 동쪽 **B4 지하 대피소** 계단으로 내려갈 수 있습니다.
 
 ---
 
-## 4. 수인(손동작) & 기술
+## 4. 수인(손동작) & 기술 — v2.0.0 전면 교체
 
 ### 고죠 사토루 — 5기술
 
-| 기술 | 수인(손동작) | 발동 | 파괴 특성 |
+| 기술 | 수인(손동작) · v2 | 발동 | 파괴 특성 |
 |---|---|---|---|
-| **무하한** 無下限 *Infinity* | 한 손 **브이(V) 사인** | 8초 공간 장벽 (다시 쓰면 갱신) | 주령의 근접 공격·투사체를 튕겨냄, 다가오는 주령을 밀쳐냄 |
-| **창** 蒼 *Blue* | 한 손 **다섯 손가락 크게 펴기** | 0.7초 흡인 후 붕괴 (전방 15m, 반경 13m) | 흡인 후 뭉개짐 — 파편·먼지가 중심으로 빨려 들어갔다가 터짐, 크레이터 |
-| **혁** 赫 *Red* | 한 손 **주먹 쥐기** | 즉시 폭발 (전방 13m, 반경 11m) | 방사형 폭발 — 건물·차·나무가 바깥으로 날아감, 충격파 링 |
-| **허식 자** 茈 *Hollow Purple* | **양손 V 사인을 가까이 모으거나 교차** | 0.95초 융합 후 초고속 구체 발사 (속도 62, 반경 6.5m) | 직선 관통 소멸 — 경로 위 모든 셀을 지우며 최대 170m, 종점 반경 17m 대폭발 |
-| **무량공처** 無量空處 *Unlimited Void* | **양손 펴서 손바닥 맞대기(합장)** | 1.2초 영역전개 → 14초 | 공간 **색반전**(CSS difference) + 별·성운 돔, 하늘 보라색, 주령 정보 과부하로 정지. 재발동 시 해제 |
+| **무하한** 無下限 *Infinity* | **양손 다 쫙 펴서 카메라에 비추기** (`both_open_front`) | 8초 공간 장벽 (다시 쓰면 갱신) | 주령의 근접 공격·투사체를 튕겨냄, 다가오는 주령을 밀쳐냄 |
+| **창** 蒼 *Blue* | **한 손바닥을 폈다가 주먹으로 접기** (`open` → `fist`) | 흡인 후 붕괴 (부딪히는 지점까지 무제한, 반경 13m) | 흡인 와류 나선 → 뭉개짐, 크레이터 |
+| **혁** 赫 *Red* | **검지손가락을 일자로 들고 있다가 삿대질하듯 찌르기** (`point` 유지 → `thrust`) | 즉시 폭발 (부딪히는 지점까지 무제한, 반경 11m) | 방사형 폭발 — 충격파 굴절링·불꽃 잔해·크레이터 |
+| **허식 자** 茈 *Hollow Purple* | **딱밤 치기** — 엄지 끝·중지 끝을 붙였다가 빠르게 튕겨 벌리기 (`flick`) | 융합 후 초고속 구체 발사 (속도 62, 관통 반경 6.5m) | 충돌할 때까지 직진 → 경로 소멸 + 종점 반경 17m 대폭발 (주령 직격 시 소멸) |
+| **무량공처** 無量空處 *Unlimited Void* | **중지·엄지 꼬기** — 엄지와 중지 끝/마디가 교차·겹침 (`twist`) | 1.2초 영역전개 → 14초 | 공간 **색반전** + 성운 돔·정보선 링, 주령 소멸. 재발동 시 즉시 재전개 |
 
 ### 료멘 스쿠나 — 4기술
 
-| 기술 | 수인(손동작) | 발동 | 파괴 특성 |
+| 기술 | 수인(손동작) · v2 | 발동 | 파괴 특성 |
 |---|---|---|---|
-| **해** 解 *Dismantle* | 한 손 **손날**(네 손가락 붙여 펴고 엄지 접기) | 즉시 부채꼴 참격 4줄 (사거리 42m) | 얇고 정밀한 절단 — 선분 경로의 셀만 잘라 분리 |
-| **팔** 捌 *Cleave* | **양손 손날을 겹쳐 X자 교차** | 0.1초 간격 6연타 (전방 9m, 반경 4.2m) | 근거리 연속 난도질 + 마무리 붕괴 |
-| **개** 開 *Fuga* | **한 손 주먹 + 한 손 검지로 활시위 당기기** (양손 거리 넓게) | 0.8초 조준 후 화염 화살 (속도 74) | 착탄점 반경 22m 대폭발 + 불기둥·연기·**그을음/크레이터** |
-| **복마어주자** 伏魔御廚子 *Malevolent Shrine* | **양손 합장** | 1.4초 영역전개 → 14초 | 붉은 신사 강림 + 핏빛 하늘 + 0.34초마다 영역 내 무작위 연속 참격(건물·주령). 재발동 시 해제 |
+| **해** 解 *Dismantle* | **검지손가락으로 허공 긋기** — 긋는 방향으로 참격이 회전해 날아감 (`stroke` → `angle`) | 부채꼴 참격 4줄 (부딪히는 지점까지 무제한) | 얇고 정밀한 절단 — 크레센트가 날아가 선분 경로의 셀을 절단 |
+| **팔** 捌 *Cleave* | **손바닥을 펴서 손가락 있는 쪽으로 상대 가리키기** (`palm_point`) | 0.1초 간격 6연타 (부딪히는 지점, 반경 4.2m) | 근거리 연속 난도질 + 마무리 붕괴 |
+| **개** 開 *Fuga* | **엄지·검지·중지를 편 뒤 활시위 당기기 → 화살 잡은 손이 펴지면 발사** (`bow_draw`, 2단계 + 조준 오라/차지) | 0.8초 조준 후 화염 화살 (속도 74) | 충돌할 때까지 직진 → 반경 22m 대폭발 + **불꽃 버섯구름**·그을음/크레이터 (주령 직격 시 소멸) |
+| **복마어주자** 伏魔御廚子 *Malevolent Shrine* | **양손을 맞대되 검지·새끼는 접고 중지·약지만 펴기** (`pray_middle_ring`) | 1.4초 영역전개 → 14초 | 붉은 신사 강림 + 핏빛 하늘·안개 + 0.34초마다 연속 참격·주령 소멸. 재발동 시 즉시 재전개 |
 
-> 손동작 판별은 손가락 폄/굽힘(21관절), 양손 거리, 교차 여부로 계산하며 **5프레임(약 0.2초) 유지 시 1회 발동**, 포즈를 풀거나 다른 포즈로 바꾸면 다시 발동할 수 있습니다. (쿨타임 아님)
+> 수인 판별은 손가락 폼/굽힘(21관절), 엄지-중지 접촉·꼬임, 검지 궤적 벡터, 2단계 활시위 상태머신으로 계산합니다. **쿨타임·잠금 없음** — 전환 동작은 그 순간 즉시 발동, 손을 풀거나 다른 동작을 취하면 즉시 재무장됩니다. 정적인 자세(무하한·무량공처·복마어주자·팔)는 자세를 유지하는 동안 1회 발동하고, 손을 풀었다가 다시 취하면 바로 재발동합니다.
+> 하단 수인 버튼 패드의 **해(解)** 버튼은 누를 때마다 가로/세로/대각선 참격 각도가 무작위로 정해집니다.
 
 ### 주령(보스) 3종 — 자유 소환
 `주령` 버튼 → 목록에서 **소환** 을 누르면 **바라보는 지면**에 즉시 등장합니다. 개별 **제거**, **전체 제거** 가능. 최대 8마리.
@@ -116,7 +149,7 @@ python3 -m http.server 8080      # 또는 npm run serve
 | 팔척검 식신 · 마하라가 | 근접 | 머리 위 여덟 바퀴 회전, 팔척검 강타(윈드업 후 충격파·넉백) |
 | 고죠 환영 · 무한의 잔상 | 원거리 | 공중 부양, 창(파랑)·혁(빨강) 구체 3연발, 무하한에 맞으면 그대로 튕겨 돌아감 |
 
-- 피격 시 **넉백 · 경직 · 분쇄**(파츠가 흩어졌다 다시 조립) 리액션이 있습니다. **체력바·죽음·승패 없음** — 계속 일어섭니다.
+- **v2.0.0**: 충분한 피격이 누적되거나 치명타(반발력 34 이상)/영역전개/허식 자/개 직격을 맞으면 **산산조각 폭발·연기와 함께 완전히 소멸**합니다. 다시 조립되지 않습니다. (체력바·데미지 숫자·점수·승패 없음 — 내부 수치로만 판정)
 - **무하한** 을 켜 둔 상태에서는 주령의 근접 타격과 투사체가 무효화됩니다.
 
 ---
@@ -125,7 +158,7 @@ python3 -m http.server 8080      # 또는 npm run serve
 
 | 항목 | 설명 |
 |---|---|
-| 화질 Low / Medium / High | 픽셀 비율 상한(1.15 / 1.6 / 2.0), 그림자 해상도(1024 / 2048 / 4096), 하늘 디테일, 파편·파티클 수 |
+| 화질 Low / Medium / High | 픽셀 비율 상한(1.15 / 1.6 / 2.0), 그림자 해상도(1024 / 2048 / 4096), 하늘 디테일, 파편·파티클 수, 동적 조명 수(1/3/5), **블룸(Low OFF)**, 안개 밀도 |
 | 그림자 | 방향성 실시간 그림자 ON/OFF |
 | 시야 감도 | 0.40 ~ 2.20 (드래그·마우스) |
 | 손 인식 (전면 카메라) | 켜면 권한 요청 → MediaPipe HandLandmarker(GPU, 실패 시 CPU) |
@@ -142,89 +175,54 @@ python3 -m http.server 8080      # 또는 npm run serve
 
 ### ① 새 캐릭터 추가 — `js/config/characters.js`
 `CHARACTERS` 배열에 객체 하나를 추가하면 끝입니다. (화면 카드·수인 패드·손 색·보스 연동이 자동 반영)
-```js
-const MY_CHAR = {
-  id: 'myhero', name: '내 캐릭터', nameEn: 'My Hero', title: '신입 주술사',
-  kanji: '呪', color: 0x9b5cff, color2: 0xe6d4ff, cssColor: '#9b5cff', cssColor2: '#e6d4ff',
-  theme: '한 줄 테마', description: '설명',
-  arm: { sleeve: 0x1a1a22, cuff: 0x9b5cff, skin: 0xf0cdb8, accent: 0x9b5cff, tattoo: 0x111111, aura: 0x9b5cff },
-  aura: { color: 0x9b5cff, color2: 0xd9c2ff },
-  techniques: [
-    {
-      id: 'blast', name: '폭열', nameEn: 'Blast', kanji: '爆',
-      color: 0xff7a1a, color2: 0xffe0a3,
-      gestureId: 'fist',            // GESTURE_LIBRARY 의 수인 중 하나
-      pose: 'fist',                 // player.js 의 POSE_TABLE 포즈 이름
-      flashDuration: 1.6, description: '…',
-      effect: 'red',                // techniques.js 의 _cast_<effect> 재사용 (infinity/blue/red/purple/void/dismantle/cleave/fuga/shrine)
-      params: { castTime: 0.1, distance: 13, radius: 11 },
-      destruction: { mode: 'blast', radius: 11, force: 30, debris: 2, dust: 1.5 },
-      camera: { shake: 0.9, fov: 9, duration: 0.6 },
-      sound: { pattern: 'red', dur: 1.0 }
-    }
-  ]
-};
-```
-- 새 **이펙트 종류**를 만들려면 `js/engine/techniques.js` 에 `_cast_<effect>(tech)` 메서드를 추가하세요. (기존 `_cast_blue` 를 복사해 수치만 바꾸는 게 가장 쉬움)
-- 새 **손동작**을 추가하려면 `GESTURE_LIBRARY` + `js/engine/handTracking.js` 의 `classifyHand()` / `recognizeGesture()` 를 수정합니다.
+- `gestureId` 는 `GESTURE_LIBRARY` 의 수인 중 하나, `pose` 는 `player.js` 의 `POSE_TABLE` 포즈 이름, `effect` 는 `techniques.js` 의 `_cast_<effect>` 재사용(infinity/blue/red/purple/void/dismantle/cleave/fuga/shrine).
+- 새 **이펙트 종류**는 `js/engine/techniques.js` 에 `_cast_<effect>(tech, opts)` 메서드를 추가.
+- 새 **손동작**은 `GESTURE_LIBRARY` + `js/engine/handTracking.js` 의 `classifyHand()` / `GestureEngine.update()` 를 수정.
 
 ### ② 수치 바꾸기
-- 기술 위력/범위: `characters.js` 의 `destruction.radius`, `force`, `debris`, `dust`, `camera.shake`, `sound`.
-- 이동/점프/비행: `js/engine/player.js` 상단 상수(`WALK_SPEED`, `FLY_SPEED`, `JUMP_V`, `GRAVITY`).
-- 도시 크기/건물 높이: `js/engine/world.js` 상단 상수(`BLOCK`, `ROAD`, `GRID`)와 `_generateBuildings()` 의 층수 공식.
-- 파편·파티클 수: `js/engine/renderer.js` 의 `QUALITY_PRESETS`.
-- 보스 추가: `js/engine/boss.js` 의 `BOSS_TYPES` + `buildXxx()` 빌더 + `BUILDERS` 등록 + `BOSS_ORDER`.
+- 기술 위력/범위: `characters.js` 의 `destruction.radius`, `force`, `debris`, `dust`, `camera.shake`, `sound`. (사거리는 고정값이 아니라 레이캐스트 충돌 지점 — `techniques.js` 의 `MAX_RANGE = 1200` 이 하늘 정리 한계)
+- 이동/점프/비행: `js/engine/player.js` 상단 상수.
+- 도시 크기/높이: `js/engine/world.js` 상단 상수(`BLOCK`, `ROAD`, `GRID`)와 `_generateBuildings()`.
+- 화질/블룸: `js/engine/renderer.js` 의 `QUALITY_PRESETS` (`bloom`, `bloomStrength`, `fxLights` 등).
+- 손동작 민감도: `js/engine/handTracking.js` 의 `GESTURE_TUNING`.
+- 보스: `js/engine/boss.js` 의 `BOSS_TYPES` + `buildXxx()` + `BUILDERS` + `BOSS_ORDER`, 소멸 조건은 `js/engine/combat.js`.
 
-### ③ Three.js / MediaPipe 버전 바꾸기
-- `js/vendor/three.js` 의 URL 버전만 변경하면 모든 모듈에 동시 반영됩니다.
-- MediaPipe URL 3개(`VISION_URL`, `WASM_URL`, `MODEL_URL`)는 `js/engine/handTracking.js` 상단에 있습니다.
-
-### ④ 수정 후 배포
-- `sw.js` 상단 `CACHE_VERSION` 숫자를 올리세요 (예: `ja-v1.0.1`). 그래야 iPad가 새 파일을 받습니다.
-- 정적 검증: `npm run check` (또는 `node scripts/check.mjs`) — 구문·import 경로·HTML id·manifest·sw 목록을 검사합니다.
+### ③ 수정 후 배포
+- `sw.js` 상단 `CACHE_VERSION` 을 올리세요 (현재 `ja-v2.0.0`). 그래야 iPad가 새 파일을 받습니다.
+- 정적 검증: `npm run check` (또는 `node scripts/check.mjs`) — 구문·import 경로·HTML id·manifest·sw 목록 검사.
+- 단위 검사: `npm run test` (또는 `node scripts/test-v2.mjs`) — 레이캐스트·보스 소멸·수인 9종 상태머신·구조 검사.
 
 ---
 
 ## 7. iPad 성능 팁
 - 기본 화질 **Medium** 을 권장합니다. iPad(특히 구형 Air/mini)에서 프레임이 낮으면 자동으로 Low로 내려갑니다.
-- 발열이 심하면 설정에서 화질 **Low** + 그림자 OFF.
+- 발열이 심하면 설정에서 화질 **Low**(블룸 OFF) + 그림자 OFF.
 - Safari는 백그라운드로 가면 자동 일시정지되며, 복귀 시 델타타임이 보정됩니다.
 - 파괴를 많이 할수록 파편이 쌓입니다. 도시 리셋으로 정리하세요.
 
 ---
 
-## 8. 검증 결과 (v1 빌드 시점)
+## 8. 검증 결과 (v2.0.0 빌드)
 
-### ✅ 통과한 정적 검증 (`node scripts/check.mjs`)
-- `node --check` 구문 검사: JS 모듈 **전체 통과** (main.js, config, engine 9개, sw.js, vendor)
-- 상대 import 경로 존재, `index.html` 의 링크/스크립트/manifest/아이콘 존재
-- `sw.js` APP_SHELL ↔ 실제 파일 일치
-- `index.html` id ↔ `main.js` `$()` 참조 일치
+### ✅ 정적 검증 (`node scripts/check.mjs`)
+- `node --check` 구문 검사: JS 모듈 **14개 전체 통과**
+- 상대 import 경로 · `index.html` 참조 · `sw.js` APP_SHELL(19항목) ↔ 실제 파일 일치
+- `index.html` id ↔ `main.js` `$()` 참조 일치 (누락 0)
 - `manifest.json` 파싱 및 아이콘 2종 존재
 
-### ✅ 헤드리스 Chromium(Playwright · SwiftShader WebGL2)에서 실제 실행 확인
-| 항목 | 결과 |
-|---|---|
-| 부팅 (Three.js CDN 로드 → 도시 생성 → UI 준비) | ✅ pageerror 0 |
-| 도시 규모 | 건물 셀 **2,908개** · 건물 **75동** · 프롭 146 · 정적 콜라이더 188 · InstancedMesh 18 |
-| 첫 프레임 렌더 | 드로우콜 **91** · 삼각형 **58,640** · WebGL 2.0 |
-| 부팅 → 시작 → 수술사 선택 → 플레이 전환 | ✅ |
-| 고죠 → 스쿠나 캐릭터 변경(모달) | ✅ (손 색·수인 패드·기술 교체) |
-| 주령 3종 소환 · 전부 제거 | ✅ `['cursed','mahoraga','phantom']` → 0 |
-| 도시 리셋 | ✅ 살아있는 셀 **2,908 / 2,908** 복원 |
-| 점프 · 비행 상승 | ✅ y 0 → 1.22(점프) → 6.20(비행) |
-| 카메라 없는 환경의 손 인식 폴백 | ✅ `denied` 상태 + "카메라를 찾을 수 없습니다… 하단 수인 버튼을 사용하세요" 안내 표시 |
-| 화면 스크린샷 | 부팅·시작·선택·플레이·기술·보스·모달·지하·로비 등 20여 장 캡처 (검증용, 배포물에는 미포함) |
+### ✅ v2 단위 검사 (`node scripts/test-v2.mjs`) — 116건 통과 / 실패 0
+- 레이캐스트: 첫 충돌 지점 선택, 하늘 방향 미스, 1,200m 정리 한계
+- 주령 소멸: 참격 누적 3~4회 소멸, 치명타(force≥34)·영역전개(void/shrine)·허식 자(purple)·개(fireball) 즉시 소멸, 재조립 로직 제거 확인
+- 수인 9종 상태머신(합성 21관절 랜드마크로 실제 검증): 무하한·창·혁·허식 자·무량공처·해(각도 전달+연속 긋기)·팔·개(2단계 차지→발사)·복마어주자 — **발동 / 유지 중 중복 없음 / 풀었다가 즉시 재발동**
+- 구조 검사: 고정 사거리 제거, 쿨타임·잠금 제거, 동적 PointLight, PBR 텍스처, FogExp2·PMREM·EffectComposer/Bloom/OutputPass·폴백·Low 블룸 OFF, 소프트 스프라이트, 다층 SFX, 캐시 버전 `ja-v2.0.0`, import map
 
-### ⚠️ 헤드리스에서 끝까지 확인하지 못한 것 (한계 · 실기기 체크 필요)
-1. **기술 파괴·도메인 타이머의 실시간 진행** — 헤드리스 셸은 화면 갱신이 없으면 `requestAnimationFrame` 이 초당 2~4회로 스로틀되어(측정: 0.6초 동안 게임 시간 0.16초) 타이머·비행 투사체가 진행되지 않았습니다. 그래서 헤드리스 자동 테스트에서 "기술 발동 후 셀 파괴 0"으로 기록되었고, 이는 코드 경로 오류(예외 0건)가 아니라 프레임 스로틀 때문입니다. **실기기(iPad Safari)에서 9개 기술의 파괴/도메인 지속시간을 직접 확인해 주세요.** (특히 무량공처 색반전, 복마어주자의 연속 참격 빈도, 허식 자의 관통 경로)
-2. **MediaPipe Hands 실제 손 인식** — 헤드리스에는 카메라가 없어 `getUserMedia` 성공 이후(모델 로드·21관절 추적·수인 판별 정확도)는 미검증입니다. 손동작 임계값(`classifyHand` 의 1.16 / 0.82 / 0.78, `recognizeGesture` 의 거리 0.34~0.40)은 실기기 조명·손 크기에 따라 조정이 필요할 수 있습니다. (폴백 패드는 정상 동작 확인)
-3. **SwiftShader 경고** — 소프트웨어 GL에서 ShaderMaterial 1종이 `VALIDATE_STATUS false`(정보 로그 비어 있음) 경고를 1회 출력했고, 도시 리셋 시 `CONTEXT_LOST_WEBGL` 경고가 있었습니다. 실제 GPU(iPad Safari)에서 셰이더 컴파일·리셋 후 렌더가 정상인지 콘솔(F12/웹 인스펙터)로 확인해 주세요.
-4. **iPad 터치 조작 감(手感)** — 조이스틱 영역(왼쪽 42%), 드래그 감도(0.0034 rad/px × sensitivity), 수인 패드 버튼 크기는 실기기에서 손에 맞게 조정이 필요할 수 있습니다. (CSS `@media`와 `player.js` 상수에서 변경)
-5. **iOS 홈 화면 추가(PWA) 전체화면 동작** 및 Service Worker 오프라인 캐시는 실기기에서 최종 확인이 필요합니다.
+### ⚠️ 실기기(iPad Safari) 확인이 필요한 항목
+1. **손 인식 실측** — 헤드리스에는 카메라가 없어 MediaPipe 21관절 추적 이후의 실제 손동작 정확도는 미검증입니다. `GESTURE_TUNING` 임계값은 실기기 조명·손 크기에 따라 조정이 필요할 수 있습니다. (수인 버튼 패드는 정상 동작)
+2. **블룸 후처리** — CDN `three/addons` 로드 성공 여부는 https 배포 후 브라우저에서 확인이 필요합니다. 실패해도 기본 렌더로 자동 폴백됩니다.
+3. **iPad 터치 조작감·발열** — Medium/Low 화질에서 실기기 프레임을 확인해 주세요.
 
 ---
 
 ## 9. 참고
-- 콘솔에서 `window.__JUJUTSU__` 로 디버그 가능: `world`, `player`, `techniques`, `bosses`, `destruction`, `cast('blue')`, `spawnBoss('mahoraga')`, `enterPlay('sukuna')`, `resetCity()`, `showScreen('select')` 등.
+- 콘솔에서 `window.__JUJUTSU__` 로 디버그 가능: `world`, `player`, `techniques`, `bosses`, `destruction`, `renderer`, `cast('blue')`, `cast('dismantle', {angle: 0})`, `spawnBoss('mahoraga')`, `enterPlay('sukuna')`, `resetCity()`, `showScreen('select')` 등.
 - 라이선스/크레딧: Three.js (MIT, CDN) · MediaPipe Tasks Vision (Apache-2.0, CDN) · 그 외 모든 텍스처·모델·사운드는 이 프로젝트 코드로 절차 생성.

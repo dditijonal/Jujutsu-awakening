@@ -20,7 +20,7 @@ function rand(a, b) { return a + Math.random() * (b - a); }
 function randSign() { return Math.random() < 0.5 ? -1 : 1; }
 
 /* ------------------------------------------------------------------ */
-/*  파티클 풀 (Points + 커스텀 셰이더)                                  */
+/*  파티클 풀 (Points + 커스텀 셰이더 + 소프트 스프라이트 텍스처)          */
 /* ------------------------------------------------------------------ */
 const PARTICLE_VERT = /* glsl */`
   attribute vec3 aColor;
@@ -39,21 +39,65 @@ const PARTICLE_VERT = /* glsl */`
 `;
 const PARTICLE_FRAG = /* glsl */`
   precision mediump float;
+  uniform sampler2D uMap;
   varying vec3 vColor;
   varying float vAlpha;
   void main() {
-    vec2 c = gl_PointCoord - 0.5;
-    float d = length(c);
-    if (d > 0.5) discard;
-    float soft = smoothstep(0.5, 0.05, d);
-    gl_FragColor = vec4(vColor, soft * vAlpha);
+    vec4 t = texture2D(uMap, gl_PointCoord);
+    if (t.a < 0.004) discard;
+    gl_FragColor = vec4(vColor * (0.55 + t.rgb * 0.6), t.a * vAlpha);
   }
 `;
 
+/** 소프트 파티클 스프라이트(원형 그라데이션) — 네모 점처럼 보이지 않게 교체 */
+function makeSoftSpriteCanvas(kind = 'glow', size = 128) {
+  const c = document.createElement('canvas');
+  c.width = size; c.height = size;
+  const ctx = c.getContext('2d');
+  const cx = size / 2;
+  const g = ctx.createRadialGradient(cx, cx, 0, cx, cx, cx);
+  if (kind === 'glow') {
+    // 밝은 코어 + 부드러운 헤일로
+    g.addColorStop(0.0, 'rgba(255,255,255,1)');
+    g.addColorStop(0.18, 'rgba(255,255,255,0.92)');
+    g.addColorStop(0.42, 'rgba(255,255,255,0.42)');
+    g.addColorStop(0.72, 'rgba(255,255,255,0.12)');
+    g.addColorStop(1.0, 'rgba(255,255,255,0)');
+  } else {
+    // 연기/먼지: 중심은 진하고 가장자리는 완전히 사라지는 구름 모양
+    g.addColorStop(0.0, 'rgba(255,255,255,0.88)');
+    g.addColorStop(0.45, 'rgba(255,255,255,0.52)');
+    g.addColorStop(0.78, 'rgba(255,255,255,0.16)');
+    g.addColorStop(1.0, 'rgba(255,255,255,0)');
+  }
+  ctx.fillStyle = g;
+  ctx.beginPath(); ctx.arc(cx, cx, cx, 0, Math.PI * 2); ctx.fill();
+  if (kind !== 'glow') {
+    // 연기 얼룩(노이즈 원) — 원형 그라데이션 위에 부드럽게 섞음
+    ctx.globalCompositeOperation = 'source-atop';
+    for (let i = 0; i < 14; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const r = Math.random() * cx * 0.55;
+      const rr = cx * (0.16 + Math.random() * 0.3);
+      const gg = ctx.createRadialGradient(cx + Math.cos(a) * r, cx + Math.sin(a) * r, 0, cx + Math.cos(a) * r, cx + Math.sin(a) * r, rr);
+      const v = Math.random() > 0.5 ? 255 : 190;
+      gg.addColorStop(0, `rgba(${v},${v},${v},0.22)`);
+      gg.addColorStop(1, `rgba(${v},${v},${v},0)`);
+      ctx.fillStyle = gg;
+      ctx.beginPath(); ctx.arc(cx + Math.cos(a) * r, cx + Math.sin(a) * r, rr, 0, Math.PI * 2); ctx.fill();
+    }
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.needsUpdate = true;
+  return t;
+}
+
 class ParticlePool {
-  constructor(scene, max, blending) {
+  constructor(scene, max, blending, spriteTex) {
     this.max = max;
     this.cursor = 0;
+    this.spriteTex = spriteTex || makeSoftSpriteCanvas(blending === THREE.AdditiveBlending ? 'glow' : 'smoke');
     const geo = new THREE.BufferGeometry();
     this.positions = new Float32Array(max * 3);
     this.colors = new Float32Array(max * 3);
@@ -64,7 +108,7 @@ class ParticlePool {
     geo.setAttribute('aSize', new THREE.BufferAttribute(this.sizes, 1));
     geo.setAttribute('aAlpha', new THREE.BufferAttribute(this.alphas, 1));
     this.material = new THREE.ShaderMaterial({
-      uniforms: { uScale: { value: 600 } },
+      uniforms: { uScale: { value: 600 }, uMap: { value: this.spriteTex } },
       vertexShader: PARTICLE_VERT,
       fragmentShader: PARTICLE_FRAG,
       transparent: true,
@@ -138,6 +182,7 @@ class ParticlePool {
   dispose() {
     this.geo.dispose();
     this.material.dispose();
+    if (this.spriteTex) this.spriteTex.dispose();
     this.points.parent && this.points.parent.remove(this.points);
   }
 }
@@ -332,8 +377,11 @@ export class DestructionSystem {
   }
 
   _initParticles() {
-    this.dust = new ParticlePool(this.scene, this.dustCount, THREE.NormalBlending);
-    this.glow = new ParticlePool(this.scene, this.glowCount, THREE.AdditiveBlending);
+    // 소프트 원형 그라데이션 스프라이트: 불꽃/에너지(밝은 코어) · 연기/먼지(구름 모양)
+    const glowTex = makeSoftSpriteCanvas('glow');
+    const smokeTex = makeSoftSpriteCanvas('smoke');
+    this.dust = new ParticlePool(this.scene, this.dustCount, THREE.NormalBlending, smokeTex);
+    this.glow = new ParticlePool(this.scene, this.glowCount, THREE.AdditiveBlending, glowTex);
   }
 
   /* ------------------------- 기본 스폰 도우미 ------------------------- */

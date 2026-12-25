@@ -1,5 +1,5 @@
 /*
- * JUJUTSU: AWAKENING — 캐릭터·기술 데이터 (데이터 주도 설계)
+ * JUJUTSU: AWAKENING — 캐릭터·기술 데이터 (데이터 주도 설계) · v2.0.0
  * ============================================================
  * 새로운 캐릭터를 추가하고 싶다면 이 파일의 CHARACTERS 배열에 객체 하나만 추가하면 됩니다.
  *  - id            : 내부 식별자 (영문 소문자)
@@ -7,18 +7,21 @@
  *                    파괴 방식(destruction) / 카메라 연출(camera) / 사운드(sound)를 가집니다.
  *  - arm           : 1인칭 3D 손 모델의 소매·피부·포인트 색상
  *
- * ※ 체력·경험치·레벨·점수·쿨타임은 이 게임에 존재하지 않습니다. 모든 기술은 제한 없이 연속 사용합니다.
+ * ※ 체력·경험치·레벨·점수·쿨타임은 이 게임에 존재하지 않습니다. 모든 기술은 제한 없이 중첩 연속 사용합니다.
+ * ※ v2.0.0: 공격기의 고정 사거리(distance/maxDist/range)를 모두 제거했습니다.
+ *           모든 공격은 건물·도로·프롭·주령에 실제로 부딪힐 때까지 날아가며, 부딪힌 지점이 곧 사거리입니다.
  */
 
 export const GESTURE_LIBRARY = {
-  v:          { id: 'v',          sides: 1, label: '한 손으로 브이(V) 사인',          short: 'V 사인' },
-  open:       { id: 'open',       sides: 1, label: '한 손 다섯 손가락을 크게 펴기',    short: '손바닥 펴기' },
-  fist:       { id: 'fist',       sides: 1, label: '한 손 주먹 쥐기',                 short: '주먹' },
-  knife:      { id: 'knife',      sides: 1, label: '네 손가락을 붙여 편 손날(엄지 접기)', short: '손날' },
-  bow:        { id: 'bow',        sides: 2, label: '한 손 주먹 + 한 손 검지로 활시위 당기기', short: '활시위' },
-  both_v:     { id: 'both_v',     sides: 2, label: '양손 브이(V) 사인을 가까이 모으거나 교차', short: '양손 V' },
-  both_knife: { id: 'both_knife', sides: 2, label: '양손 손날을 겹쳐 X자로 교차',       short: '양손 손날' },
-  both_open:  { id: 'both_open',  sides: 2, label: '양손을 펴서 손바닥을 맞대기(합장)', short: '합장' }
+  both_open_front:  { id: 'both_open_front',  sides: 2, label: '양손 다 쫙 펴서 카메라에 비추기',                 short: '양손 활짝' },
+  open_to_fist:     { id: 'open_to_fist',     sides: 1, label: '한 손바닥을 폈다가 주먹으로 접기',               short: '펴기→접기' },
+  point_thrust:     { id: 'point_thrust',     sides: 1, label: '검지손가락을 일자로 들었다가 삿대질하듯 찌르기', short: '검지→찌르기' },
+  flick:            { id: 'flick',            sides: 1, label: '엄지·중지 끝을 붙였다가 딱밤 치듯 튕기기',      short: '딱밤' },
+  twist:            { id: 'twist',            sides: 1, label: '엄지와 중지를 꼬기',                             short: '엄지·중지 꼬기' },
+  stroke:           { id: 'stroke',           sides: 1, label: '검지로 허공 긋기 — 긋는 방향으로 참격',         short: '허공 긋기' },
+  palm_point:       { id: 'palm_point',       sides: 1, label: '손바닥을 펴서 손가락 있는 쪽으로 상대 가리키기', short: '손바닥 가리키기' },
+  bow_draw:         { id: 'bow_draw',         sides: 2, label: '엄지·검지·중지를 편 뒤 활시위 당기기 → 손 펴면 발사', short: '활시위' },
+  pray_middle_ring: { id: 'pray_middle_ring', sides: 2, label: '양손 맞대되 검지·새끼는 접고 중지·약지만 펴기', short: '중지·약지 합장' }
 };
 
 /* ------------------------------------------------------------------ */
@@ -55,10 +58,10 @@ const GOJO = {
       kanji: '無下限',
       color: 0x6fd8ff,
       color2: 0xe8fbff,
-      gestureId: 'v',
-      pose: 'v',
+      gestureId: 'both_open_front',
+      pose: 'both_open_front',
       flashDuration: 1.5,
-      description: '무한의 공간 장벽을 펼쳐 주령의 공격과 파편을 무한히 늦춰 막아낸다. (재발동으로 유지 시간 갱신)',
+      description: '양손을 활짝 펴 카메라에 비추면 무한의 공간 장벽이 펼쳐진다. 주령의 공격과 파편을 무한히 늦춰 막아낸다. (재발동으로 유지 시간 갱신)',
       effect: 'infinity',
       params: { radius: 2.6, duration: 8 },
       destruction: { mode: 'infinity', pushRadius: 9, force: 6 },
@@ -72,12 +75,12 @@ const GOJO = {
       kanji: '蒼',
       color: 0x2f8cff,
       color2: 0xbfe3ff,
-      gestureId: 'open',
-      pose: 'open',
+      gestureId: 'open_to_fist',
+      pose: 'open_to_fist',
       flashDuration: 1.8,
-      description: '손바닥을 펴 공간을 움켜쥔다. 주변 건물과 파편을 한 점으로 끌어당긴 뒤 뭉개 버린다.',
+      description: '손바닥을 폈다가 주먹으로 접으면 공간을 움켜쥔다. 바라보는 방향의 무엇이든 부딪히는 그 지점까지 날아가 흡인 후 뭉개 버린다. (사거리 무제한)',
       effect: 'blue',
-      params: { castTime: 0.7, distance: 15, orbRadius: 2.4, radius: 13 },
+      params: { castTime: 0.7, orbRadius: 2.4, radius: 13 },
       destruction: { mode: 'implode', radius: 13, force: 18, debris: 1.5, dust: 1.2 },
       camera: { shake: 0.6, fov: -6, duration: 0.8 },
       sound: { pattern: 'blue', dur: 1.1 }
@@ -89,12 +92,12 @@ const GOJO = {
       kanji: '赫',
       color: 0xff3b46,
       color2: 0xffc2b8,
-      gestureId: 'fist',
-      pose: 'fist',
+      gestureId: 'point_thrust',
+      pose: 'point_thrust',
       flashDuration: 1.6,
-      description: '주먹을 쥐어 강한 반발력을 폭발시킨다. 바라보는 지점에서 방사형으로 모든 것을 날려 버린다.',
+      description: '검지를 세웠다가 삿대질하듯 찌르면 강한 반발력이 폭발한다. 가리킨 방향의 무엇이든 부딪히는 지점에서 방사형으로 모든 것을 날려 버린다. (사거리 무제한)',
       effect: 'red',
-      params: { castTime: 0.15, distance: 13, radius: 11 },
+      params: { castTime: 0.15, radius: 11 },
       destruction: { mode: 'blast', radius: 11, force: 34, debris: 2.2, dust: 1.5 },
       camera: { shake: 1.0, fov: 10, duration: 0.7 },
       sound: { pattern: 'red', dur: 1.0 }
@@ -106,13 +109,13 @@ const GOJO = {
       kanji: '茈',
       color: 0xb34bff,
       color2: 0xf0d4ff,
-      gestureId: 'both_v',
-      pose: 'both_v',
+      gestureId: 'flick',
+      pose: 'flick',
       flashDuration: 2.2,
-      description: '창(蒼)과 혁(赫)을 합쳐 거대한 보라빛 구체를 발사한다. 직선상의 모든 것을 소멸시킨다.',
+      description: '엄지와 중지 끝을 붙였다가 딱밤 치듯 튕기면 창(蒼)과 혁(赫)이 합쳐진 보라빛 구체가 발사된다. 부딪히는 곳까지 날아가 직선상의 모든 것을 소멸시킨다. (사거리 무제한)',
       effect: 'purple',
-      params: { castTime: 0.95, speed: 62, maxDist: 170, orbRadius: 3.0, pathRadius: 6.5, endRadius: 17 },
-      destruction: { mode: 'beam', radius: 6.5, range: 170, force: 10, debris: 0.6, dust: 1.0, endRadius: 17 },
+      params: { castTime: 0.95, speed: 62, orbRadius: 3.0, pathRadius: 6.5, endRadius: 17 },
+      destruction: { mode: 'beam', radius: 6.5, force: 10, debris: 0.6, dust: 1.0, endRadius: 17 },
       camera: { shake: 1.4, fov: 14, duration: 1.4 },
       sound: { pattern: 'purple', dur: 2.4 }
     },
@@ -123,10 +126,10 @@ const GOJO = {
       kanji: '無量空處',
       color: 0x7a5cff,
       color2: 0xffffff,
-      gestureId: 'both_open',
-      pose: 'pray',
+      gestureId: 'twist',
+      pose: 'twist',
       flashDuration: 2.6,
-      description: '영역전개 — 무한의 정보가 쏟아지는 우주 공간. 공간의 색이 반전되고 주령은 정보 과부하로 멈춰 선다.',
+      description: '엄지와 중지를 꼬면 영역전개 — 무한의 정보가 쏟아지는 우주 공간. 공간의 색이 반전되고 주령은 정보 과부하로 산산조각 난다.',
       effect: 'void',
       params: { castTime: 1.2, radius: 46, duration: 14 },
       destruction: { mode: 'domain', radius: 46, force: 0, debris: 0, dust: 0.4 },
@@ -150,7 +153,7 @@ const SUKUNA = {
   cssColor: '#ff3b4e',
   cssColor2: '#ffb3a6',
   theme: '해 · 팔 · 개 — 보이지 않는 참격과 불의 화살',
-  description: '보이지 않는 참격 해(解)와 팔(捌), 활시위처럼 당겨 쏘는 불꽃의 화살 개(開), 그리고 붉은 신사가 내려앉는 영역전개 복마어주자.',
+  description: '검지로 그은 방향을 따라 베어내는 해(解)와 손바닥으로 가리켜 난도질하는 팔(捌), 활시위를 당겨 쏘는 불꽃의 화살 개(開), 그리고 붉은 신사가 내려앉는 영역전개 복마어주자.',
   arm: {
     sleeve: 0xe9e2d6,
     sleeveEdge: 0x1a1416,
@@ -171,13 +174,13 @@ const SUKUNA = {
       kanji: '解',
       color: 0xf6f2ee,
       color2: 0xff8a8a,
-      gestureId: 'knife',
-      pose: 'knife',
+      gestureId: 'stroke',
+      pose: 'stroke',
       flashDuration: 1.5,
-      description: '손날로 베어낸다. 보이지 않는 참격이 바라보는 방향의 건물과 주령을 정밀하게 절단한다.',
+      description: '검지로 허공을 긋는다. 그은 방향으로 보이지 않는 참격이 부딪히는 지점까지 날아가 건물과 주령을 정밀하게 절단한다. (사거리 무제한)',
       effect: 'dismantle',
-      params: { castTime: 0.08, range: 42, width: 1.35, cuts: 4, fan: 0.5 },
-      destruction: { mode: 'cut', radius: 1.35, range: 42, force: 14, debris: 1.0, dust: 0.6 },
+      params: { castTime: 0.08, width: 1.35, cuts: 4, fan: 0.5 },
+      destruction: { mode: 'cut', radius: 1.35, force: 14, debris: 1.0, dust: 0.6 },
       camera: { shake: 0.28, fov: 4, duration: 0.35 },
       sound: { pattern: 'dismantle', dur: 0.45 }
     },
@@ -188,13 +191,13 @@ const SUKUNA = {
       kanji: '捌',
       color: 0xff4b5c,
       color2: 0xffffff,
-      gestureId: 'both_knife',
-      pose: 'both_knife',
+      gestureId: 'palm_point',
+      pose: 'palm_point',
       flashDuration: 1.8,
-      description: '양손 손날을 교차해 근거리의 대상을 연속으로 난도질한다. 대상에 맞춰 참격이 적응한다.',
+      description: '손바닥을 펴 손가락 있는 쪽으로 상대를 가리키면, 가리킨 곳까지 날아가 대상에 맞춰 연속으로 난도질한다. (사거리 무제한)',
       effect: 'cleave',
-      params: { castTime: 0.1, range: 9, radius: 4.2, hits: 6, interval: 0.1 },
-      destruction: { mode: 'volley', radius: 4.2, range: 9, force: 16, debris: 1.3, dust: 0.8 },
+      params: { castTime: 0.1, radius: 4.2, hits: 6, interval: 0.1 },
+      destruction: { mode: 'volley', radius: 4.2, force: 16, debris: 1.3, dust: 0.8 },
       camera: { shake: 0.55, fov: 6, duration: 0.7 },
       sound: { pattern: 'cleave', dur: 1.0 }
     },
@@ -205,13 +208,13 @@ const SUKUNA = {
       kanji: '開',
       color: 0xff7a1a,
       color2: 0xffe0a3,
-      gestureId: 'bow',
-      pose: 'bow',
+      gestureId: 'bow_draw',
+      pose: 'bow_draw',
       flashDuration: 2.0,
-      description: '활시위를 당겨 불꽃의 화살을 쏜다. 착탄점에서 대폭발과 함께 모든 것을 태워 버린다.',
+      description: '엄지·검지·중지를 편 채 활시위를 당기듯 하다가, 화살을 잡고 있던 손을 펴면 불꽃의 화살이 발사된다. 부딪히는 지점에서 대폭발과 함께 모든 것을 태워 버린다. (사거리 무제한)',
       effect: 'fuga',
-      params: { castTime: 0.8, speed: 74, maxDist: 110, explosionRadius: 22 },
-      destruction: { mode: 'fireball', radius: 22, range: 110, force: 30, debris: 2.0, dust: 1.8 },
+      params: { castTime: 0.8, speed: 74, explosionRadius: 22 },
+      destruction: { mode: 'fireball', radius: 22, force: 30, debris: 2.0, dust: 1.8 },
       camera: { shake: 1.2, fov: 12, duration: 1.0 },
       sound: { pattern: 'fuga', dur: 1.6 }
     },
@@ -222,10 +225,10 @@ const SUKUNA = {
       kanji: '伏魔御廚子',
       color: 0xc21a2c,
       color2: 0xff6a5a,
-      gestureId: 'both_open',
-      pose: 'pray',
+      gestureId: 'pray_middle_ring',
+      pose: 'pray_middle_ring',
       flashDuration: 2.6,
-      description: '영역전개 — 붉은 신사가 내려앉고, 하늘이 핏빛으로 물들며, 영역 안 모든 것을 끊임없는 참격이 베어낸다.',
+      description: '양손을 맞대되 검지·새끼는 접고 중지·약지만 펴면 영역전개 — 붉은 신사가 내려앉고, 하늘이 핏빛으로 물들며, 영역 안 모든 것을 끊임없는 참격이 베어낸다.',
       effect: 'shrine',
       params: { castTime: 1.4, radius: 44, duration: 14, slashInterval: 0.34 },
       destruction: { mode: 'shrine', radius: 44, force: 16, debris: 1.4, dust: 1.1 },

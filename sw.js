@@ -3,8 +3,8 @@
  * 같은 출처의 앱 파일은 캐시 우선, CDN(Three.js / MediaPipe)은 런타임 캐시 우선으로 보관합니다.
  * 코드를 수정한 뒤 배포할 때는 CACHE_VERSION 숫자를 올려 주세요.
  */
-const CACHE_VERSION = 'ja-v1.0.0';
-const RUNTIME_CACHE = 'ja-runtime-v1.0.0';
+const CACHE_VERSION = 'ja-v2.0.0';
+const RUNTIME_CACHE = 'ja-runtime-v2.0.0';
 
 const APP_SHELL = [
   './',
@@ -15,6 +15,8 @@ const APP_SHELL = [
   './js/vendor/three.js',
   './js/config/characters.js',
   './js/engine/renderer.js',
+  './js/engine/raycast.js',
+  './js/engine/combat.js',
   './js/engine/world.js',
   './js/engine/destruction.js',
   './js/engine/player.js',
