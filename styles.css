@@ -84,6 +84,25 @@ button {
   background: radial-gradient(ellipse at center, rgba(150, 8, 14, 0.24) 0%, rgba(92, 2, 8, 0.5) 52%, rgba(16, 0, 2, 0.88) 100%);
   mix-blend-mode: normal;
 }
+/* v3: 고죠 육안(六眼) 시전 순간 플래시 — 푸른 눈동자 빛번짐 (발동 순간만) */
+#six-eyes-flash {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  pointer-events: none;
+  opacity: 0;
+  background:
+    radial-gradient(ellipse 34% 20% at 50% 46%, rgba(220, 248, 255, 0.92) 0%, rgba(140, 220, 255, 0.5) 26%, transparent 62%),
+    radial-gradient(ellipse 90% 70% at 50% 50%, transparent 55%, rgba(76, 201, 255, 0.28) 100%);
+  mix-blend-mode: screen;
+}
+#six-eyes-flash.show { animation: six-eyes 0.62s ease-out forwards; }
+@keyframes six-eyes {
+  0% { opacity: 0; transform: scale(1.06); }
+  14% { opacity: 1; transform: scale(1); }
+  40% { opacity: 0.55; }
+  100% { opacity: 0; transform: scale(1.02); }
+}
 #vignette {
   position: absolute;
   inset: 0;
@@ -477,9 +496,10 @@ button {
   top: 27%;
   transform: translate(-50%, -50%);
   text-align: center;
-  font-size: clamp(30px, 6.4vw, 64px);
+  font-size: clamp(24px, 5.2vw, 56px);
   font-weight: 900;
-  letter-spacing: 0.14em;
+  letter-spacing: 0.07em;
+  max-width: 92vw;
   color: #fff;
   text-shadow: 0 0 28px var(--flash, #4cc9ff), 0 0 6px rgba(0, 0, 0, 0.7);
   opacity: 0;
@@ -537,14 +557,21 @@ button {
 }
 #cam-preview canvas { display: block; width: 100%; height: auto; }
 #cam-label {
-  font-size: 10.5px;
-  padding: 4px 6px;
+  /* v3: 프리뷰 창 안쪽 하단에 작은 글씨 1줄 상태 표시 */
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  font-size: 9.5px;
+  line-height: 1.25;
+  padding: 2px 4px;
   text-align: center;
   color: #cfe6ff;
-  background: rgba(6, 10, 18, 0.68);
+  background: rgba(2, 6, 14, 0.72);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  pointer-events: none;
 }
 
 /* ───────── 모달 ───────── */
@@ -676,6 +703,10 @@ input[type="range"] {
   background: rgba(255, 255, 255, 0.04);
   font-size: 13.5px;
 }
+.count-row { align-items: center; }
+.boss-count-seg { gap: 5px; }
+.boss-count-seg button { min-width: 44px; padding: 8px 10px; font-size: 14px; font-weight: 800; }
+.boss-count-seg button.active { background: rgba(255, 80, 90, 0.22); border-color: rgba(255, 110, 110, 0.8); color: #ffe1e1; }
 .m-section-title { font-size: 12.5px; font-weight: 700; color: var(--dim); letter-spacing: 0.08em; margin: 14px 0 4px; text-transform: uppercase; }
 .kbd {
   display: inline-block;

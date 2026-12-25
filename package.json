@@ -1,12 +1,12 @@
 {
   "name": "jujutsu-awakening",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "private": true,
   "type": "module",
-  "description": "JUJUTSU: AWAKENING — 1인칭 주술 샌드박스 웹앱 (Three.js + MediaPipe Hands + Web Audio, 무료 오픈소스 기반)",
+  "description": "JUJUTSU: AWAKENING v3 — 실사풍 1인칭 주술 샌드박스 웹앱 (Three.js + MediaPipe Hands + Web Audio, 무료 오픈소스 기반)",
   "scripts": {
     "check": "node scripts/check.mjs",
-    "test": "node scripts/test-v2.mjs",
+    "test": "node --experimental-loader ./scripts/three-loader.mjs scripts/test-v3.mjs",
     "serve": "python3 -m http.server 8080"
   }
 }

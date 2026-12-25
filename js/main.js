@@ -6,7 +6,7 @@
  * · 프레임 드롭 방지: FPS 모니터 → 해상도 스케일 자동 하향 → 필요 시 화질 한 단계 자동 하향
  */
 import * as THREE from './vendor/three.js';
-import { RendererEngine } from './engine/renderer.js';
+import { RendererEngine, LIGHTING_PRESETS } from './engine/renderer.js';
 import { World } from './engine/world.js';
 import { DestructionSystem } from './engine/destruction.js';
 import { Player } from './engine/player.js';
@@ -42,6 +42,8 @@ let audio = null;
 let lastTime = 0;
 let fpsT = 0, fpsN = 0, lowStreak = 0, resScale = 1;
 let toastTimer = 0;
+let sixEyesTimer = 0;
+let bossSpawnCount = 1; // 주령 소환 마릿수 (1 · 3 · 5 · 10)
 
 /* ------------------------------------------------------------------ */
 /*  설정 저장                                                          */
@@ -54,6 +56,7 @@ function loadSettings() {
     s.sensitivity = Math.max(0.4, Math.min(2.2, Number(s.sensitivity) || 1));
     s.volume = Math.max(0, Math.min(1, Number(s.volume)));
     if (!['low', 'medium', 'high'].includes(s.quality)) s.quality = 'medium';
+    if (!['dusk', 'night', 'day'].includes(s.lighting)) s.lighting = 'dusk';
     if (!getCharacter(s.characterId)) s.characterId = 'gojo';
     return s;
   } catch (e) {
@@ -112,6 +115,9 @@ async function boot() {
     audio.setVolume(settings.volume);
 
     world = new World(renderer.scene, renderer);
+    // v3 시네마틱 조명 프리셋(황혼/밤/주간) → 월드 머티리얼(창문 실내광·네온·젖은 노면·가로등 헤일로) 연동
+    renderer.onLightingChange = (name, preset) => { if (world) world.applyLighting(preset); };
+    world.applyLighting(LIGHTING_PRESETS[renderer.lighting] || LIGHTING_PRESETS.dusk);
 
     setBoot('플레이어 · 파괴 시스템을 연결하는 중...', 60);
     await nextFrame();
@@ -319,7 +325,8 @@ function fillCharacterCards() {
   wrap.innerHTML = CHARACTERS.map((c) => {
     const techHtml = c.techniques.map((t) => {
       const g = GESTURE_LIBRARY[t.gestureId];
-      return `<li><b>${esc(t.kanji)} ${esc(t.name)}</b><span>${esc(g ? g.label : '')}</span></li>`;
+      const banner = t.castBanner ? `“${esc(t.castBanner)}” · ` : '';
+      return `<li><b>${esc(t.kanji)} ${esc(t.name)}</b><span>${banner}${esc(g ? g.label : '')}</span></li>`;
     }).join('');
     return `<article class="char-card ${state.characterId === c.id ? 'selected' : ''}" style="--c:${c.cssColor}; --c2:${c.cssColor2}">
       <div class="char-kanji">${esc(c.kanji)}</div>
@@ -429,13 +436,33 @@ function castTechnique(techId, source = 'ui', opts = undefined) {
 
 function showTechniqueFlash(tech) {
   const el = $('technique-flash');
+  if (el) {
+    // v3 원작 고증: castBanner(짧은 한글 연출 자막) — 발동 순간만 잠깐 뜨고 사라짐 (HUD 아님)
+    const head = tech.castBanner ? esc(tech.castBanner) : `${esc(tech.kanji)} · ${esc(tech.name)}`;
+    const sub = tech.castBanner
+      ? `${esc(tech.kanji)} ${esc(tech.name)}${tech.bannerSub ? ' — ' + esc(tech.bannerSub) : ''}`
+      : `${esc(tech.kanji)} · ${esc(tech.nameEn)}`;
+    el.innerHTML = `<small>${sub}</small>${head}`;
+    el.style.setProperty('--flash', cssHex(tech.color));
+    el.classList.remove('show');
+    // 리플로우를 강제해 CSS 애니메이션을 다시 시작
+    void el.offsetWidth;
+    el.classList.add('show');
+  }
+  // 고죠 육안(六眼) 플래시 — 데이터 필드 sixEyesFlash: true 인 기술만
+  if (tech.sixEyesFlash) triggerSixEyesFlash(tech);
+}
+
+function triggerSixEyesFlash(tech) {
+  const el = $('six-eyes-flash');
   if (!el) return;
-  el.innerHTML = `<small>${esc(tech.kanji)} · ${esc(tech.nameEn)}</small>${esc(tech.name)}`;
-  el.style.setProperty('--flash', cssHex(tech.color));
+  el.style.setProperty('--eye', cssHex(tech.color2 || tech.color));
+  el.style.setProperty('--eye-main', cssHex(tech.color));
   el.classList.remove('show');
-  // 리플로우를 강제해 CSS 애니메이션을 다시 시작
   void el.offsetWidth;
   el.classList.add('show');
+  clearTimeout(sixEyesTimer);
+  sixEyesTimer = setTimeout(() => el.classList.remove('show'), 640);
 }
 
 function handleDomainOverlay(mood, kind) {
@@ -504,7 +531,10 @@ function onTrackStatus(status, message) {
 
 /* ------------------------- 설정 적용 ------------------------- */
 function applySettings() {
-  if (renderer) renderer.applyQuality(settings.quality, settings.shadows);
+  if (renderer) {
+    renderer.applyQuality(settings.quality, settings.shadows);
+    renderer.setLighting(settings.lighting || 'dusk');
+  }
   if (audio) {
     audio.setEnabled(settings.sound);
     audio.setVolume(settings.volume);
@@ -520,7 +550,10 @@ function resetCity() {
   if (destruction) destruction.reset();
   const spawn = world.reset();
   if (player) player.teleport(spawn.x, spawn.z, spawn.yaw, spawn.y);
-  if (renderer) renderer.applyQuality(settings.quality, settings.shadows);
+  if (renderer) {
+    renderer.applyQuality(settings.quality, settings.shadows);
+    renderer.setLighting(settings.lighting || 'dusk');
+  }
   showToast('도시가 초기 상태로 재생성되었습니다.', 2400);
   if (audio) audio.ui();
 }
@@ -555,7 +588,18 @@ function renderModal() {
   const card = $('modal-card');
   if (!card) return;
   if (state.modal === 'char') card.innerHTML = charMenuHtml();
-  else if (state.modal === 'boss') card.innerHTML = bossMenuHtml();
+  else if (state.modal === 'boss') {
+    card.innerHTML = bossMenuHtml();
+    // v3: index.html 의 <template id="boss-count-tpl"> 를 소환 메뉴에 끼워 마릿수 선택 버튼(1·3·5·10) 표시
+    const tpl = $('boss-count-tpl');
+    const slot = $('boss-count-slot');
+    if (tpl && slot) {
+      slot.appendChild(tpl.content.cloneNode(true));
+      slot.querySelectorAll('[data-boss-count]').forEach((b) => {
+        b.classList.toggle('active', Number(b.dataset.bossCount) === bossSpawnCount);
+      });
+    }
+  }
   else if (state.modal === 'settings') card.innerHTML = settingsHtml();
 }
 
@@ -596,7 +640,8 @@ function bossMenuHtml() {
     </div>`).join('') : '';
 
   return `<div class="modal-head"><h3>주령 소환</h3><button class="modal-close" data-action="close" aria-label="닫기">✕</button></div>
-    <p class="m-note">눈앞의 지면에 즉시 소환됩니다. 체력바·승패·점수는 없으며, 충분히 맞으면 산산조각 폭발과 함께 완전히 사라집니다.</p>
+    <p class="m-note">바라보는 지점의 지면에 원형·부채꼴 대형으로 간격을 벌려 소환됩니다. 체력바·승패·점수는 없으며, 충분히 맞으면 산산조각 폭발과 함께 완전히 사라집니다.</p>
+    <div id="boss-count-slot"></div>
     <div class="m-col" style="margin-top:10px">${list}</div>
     <div class="m-section-title">소환된 주령 (${bosses ? bosses.bosses.length : 0})</div>
     ${summoned || '<p class="m-note">아직 소환된 주령이 없습니다.</p>'}
@@ -609,11 +654,16 @@ function bossMenuHtml() {
 function settingsHtml() {
   const q = settings.quality;
   const seg = (v, label) => `<button class="${q === v ? 'active' : ''}" data-action="quality" data-q="${v}">${label}</button>`;
+  const lseg = (v, label) => `<button class="${settings.lighting === v ? 'active' : ''}" data-action="lighting" data-l="${v}">${label}</button>`;
   const handOn = tracker && (tracker.running || tracker.status === 'loading');
   return `<div class="modal-head"><h3>설정</h3><button class="modal-close" data-action="close" aria-label="닫기">✕</button></div>
     <div class="m-row">
       <div><div class="m-label">화질</div><div class="m-sub">iPad 발열·프레임에 맞춰 조절 (Low / Medium / High)</div></div>
       <div class="seg">${seg('low', 'Low')}${seg('medium', 'Medium')}${seg('high', 'High')}</div>
+    </div>
+    <div class="m-row">
+      <div><div class="m-label">조명 · 시간대</div><div class="m-sub">시네마틱 조명 프리셋 (기본: 황혼 — 시부야 블루아워)</div></div>
+      <div class="seg">${lseg('dusk', '황혼')}${lseg('night', '밤')}${lseg('day', '주간')}</div>
     </div>
     <div class="m-row">
       <div><div class="m-label">그림자</div><div class="m-sub">방향성 실시간 그림자 (해상도는 화질에 연동)</div></div>
@@ -673,8 +723,21 @@ function onModalClick(e) {
       player.getAim(o, d);
       const origin = o.clone();
       const dir = d.clone();
+      const count = bossSpawnCount;
       closeModalAfterPlayAction();
-      bosses.spawn(typeId, origin, dir);
+      bosses.spawn(typeId, origin, dir, count);
+      if (count > 1) showToast(`${BOSS_TYPES[typeId].name} ${count}마리를 원형 대형으로 소환했습니다.`, 2200);
+      break;
+    }
+    case 'boss-count': {
+      bossSpawnCount = Math.max(1, Math.min(10, Number(el.dataset.bossCount) || 1));
+      renderModal();
+      break;
+    }
+    case 'lighting': {
+      settings.lighting = el.dataset.l || 'dusk';
+      applySettings();
+      renderModal();
       break;
     }
     case 'boss-remove': {
@@ -814,12 +877,14 @@ function installDebugHook() {
     get tracker() { return tracker; },
     get renderer() { return renderer; },
     cast: (techId, opts) => castTechnique(techId, 'debug', opts || slashOptsFor(techId)),
-    spawnBoss: (typeId) => {
+    spawnBoss: (typeId, count = 1) => {
       if (state.modal) closeModalAfterPlayAction();
       const o = new THREE.Vector3(); const d = new THREE.Vector3();
       player.getAim(o, d);
-      return bosses.spawn(typeId, o.clone(), d.clone());
+      return bosses.spawn(typeId, o.clone(), d.clone(), count);
     },
+    setBossCount: (n) => { bossSpawnCount = Math.max(1, Math.min(10, Number(n) || 1)); },
+    get bossSpawnCount() { return bossSpawnCount; },
     enterPlay: (charId) => {
       if (charId) { selectCharacter(charId, false); }
       enterPlay();

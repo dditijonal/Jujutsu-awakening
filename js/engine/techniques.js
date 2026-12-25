@@ -16,6 +16,28 @@ import * as THREE from '../vendor/three.js';
 import { getTechnique } from '../config/characters.js';
 import { raySphere } from './raycast.js';
 
+/* v3.0.0 — 기술 간 글로벌 딜레이 0.5초 (내부 타이머로만 처리 · UI 표시 절대 없음) */
+export const GLOBAL_TECH_DELAY = 0.5; // seconds → 500ms
+
+/** 모든 기술 발동 사이에 정확히 0.5초 간격을 강제하는 내부 게이트 (순수 로직 — Node 검사 가능) */
+export class CastGate {
+  constructor(delaySec = GLOBAL_TECH_DELAY) {
+    this.delayMs = delaySec * 1000;
+    this.lastT = -Infinity;
+  }
+  /** nowMs 에 발동 허용되면 lastT 갱신 후 true, 0.5초가 안 지났으면 false */
+  tryCast(nowMs) {
+    if (!Number.isFinite(nowMs)) nowMs = 0;
+    if (nowMs - this.lastT < this.delayMs - 1e-6) return false;
+    this.lastT = nowMs;
+    return true;
+  }
+  remaining(nowMs) {
+    return Math.max(0, this.delayMs - (nowMs - this.lastT));
+  }
+  reset() { this.lastT = -Infinity; }
+}
+
 const Z_AXIS = new THREE.Vector3(0, 0, 1);
 const _tmpV = new THREE.Vector3();
 const _tmpV2 = new THREE.Vector3();
@@ -216,6 +238,7 @@ export class TechniqueSystem {
     this.domain = null;
     this._o = new THREE.Vector3();
     this._d = new THREE.Vector3();
+    this.castGate = new CastGate(GLOBAL_TECH_DELAY);
     this.fugaCharge = 0;
     this._chargeOrb = null;
     this._chargeRing = null;
@@ -415,9 +438,218 @@ export class TechniqueSystem {
     if (!tech) return false;
     const fn = this['_cast_' + tech.effect];
     if (!fn) return false;
+    // v3.0.0 — 모든 기술 발동 후 정확히 0.5초(500ms) 글로벌 딜레이. 쿨타임 바·숫자·게이지 UI 는 표시하지 않음.
+    const now = Number.isFinite(opts.now) ? opts.now
+      : (typeof performance !== 'undefined' ? performance.now() : Date.now());
+    if (!this.castGate.tryCast(now)) return false;
     if (this.hooks.onTechnique) this.hooks.onTechnique(tech);
     fn.call(this, tech, opts || {});
+    try { this._castFlair(tech, opts || {}); } catch (e) { /* 연출 실패는 무시 */ }
     return true;
+  }
+
+  /* ================================================================ */
+  /*  v3.0.0 — 원작 고증 추가 연출 (characters.js 데이터 필드 주도)         */
+  /*   castBanner/sixEyesFlash · vortex · whiteHotCore · dualityFusion ·  */
+  /*   galaxyDome · slashPalette · webSlash · furnaceFlame · shrineRite    */
+  /* ================================================================ */
+  _castFlair(tech, opts) {
+    if (tech.sixEyesFlash) this._sixEyesPulse(tech);
+    if (tech.vortex) this._flairVortex(tech);
+    if (tech.whiteHotCore) this._flairRedCore(tech);
+    if (tech.dualityFusion) this._flairDuality(tech);
+    if (tech.slashPalette) this._flairSlashPalette(tech, opts);
+    if (tech.webSlash) this._flairWebSlash(tech);
+    if (tech.furnaceFlame) this._flairFurnace(tech);
+    if (tech.shrineRite) this._flairShrineRite(tech);
+    if (tech.galaxyDome) this._flairGalaxy(tech);
+  }
+
+  /** 육안(六眼) — 시전 순간 눈앞의 푸른 빛번짐 + 주력 오라 파문 */
+  _sixEyesPulse(tech) {
+    this.player.getAim(this._o, this._d);
+    const ex = this._o.x + this._d.x * 0.55;
+    const ey = this._o.y - 0.10 + this._d.y * 0.55;
+    const ez = this._o.z + this._d.z * 0.55;
+    this.destruction.spawnRing({ x: ex, y: ey, z: ez }, 0.12, 2.4, 0x9fe8ff, 0.32, 0.8);
+    this.destruction.spawnFlash({ x: ex, y: ey, z: ez }, 0.08, 0.85, 0xdff6ff, 0.16, 0.85);
+    for (let i = 0; i < 10; i++) {
+      const a = (i / 10) * Math.PI * 2;
+      this.destruction.spawnGlow(ex + Math.cos(a) * 0.35, ey + Math.sin(a) * 0.22, ez + Math.sin(a) * 0.35, {
+        color: i % 2 ? 0x9fe8ff : 0xffffff, vx: Math.cos(a) * 1.8, vy: Math.sin(a) * 0.9, vz: Math.sin(a) * 1.8,
+        life: 0.28, size0: 0.22, size1: 0.02, alpha: 0.9, drag: 2, gravity: 0
+      });
+    }
+  }
+
+  /** 창(蒼) — 파편·공기가 한 점으로 수렴하는 블랙홀식 와류 (안쪽으로 좁혀지는 링 + 흡인 입자) */
+  _flairVortex(tech) {
+    this.player.getAim(this._o, this._d);
+    const origin = this._o.clone(), dir = this._d.clone();
+    const hit = this.raycastAim(origin, dir, MAX_RANGE);
+    const center = hit ? hit.point.clone().addScaledVector(dir, 1.4) : origin.clone().addScaledVector(dir, 120);
+    if (center.y < 1.9) center.y = 1.9;
+    this.destruction.spawnRing(center, 3.4, 0.25, tech.color2, 0.62, 0.7);
+    this.destruction.spawnRing(center, 2.4, 0.15, tech.color, 0.72, 0.6);
+    const swirl = Math.random() * 6;
+    for (let i = 0; i < 26; i++) {
+      const a = swirl + i * 0.9;
+      const rr = 4 + (i % 5) * 1.4;
+      const sx = center.x + Math.cos(a) * rr;
+      const sy = Math.max(0.4, center.y + Math.sin(a * 1.3) * rr * 0.6);
+      const sz = center.z + Math.sin(a) * rr;
+      const pull = 1.15;
+      this.destruction.spawnGlow(sx, sy, sz, {
+        color: i % 3 === 0 ? 0xffffff : (i % 3 === 1 ? tech.color : tech.color2),
+        vx: (center.x - sx) * pull - Math.sin(a) * 2, vy: (center.y - sy) * pull, vz: (center.z - sz) * pull + Math.cos(a) * 2,
+        life: 0.42, size0: 0.52, size1: 0.03, alpha: 0.95, drag: 0.5, gravity: 0
+      });
+    }
+    this._flashLight(center, tech.color, 60, 0.6, 40);
+  }
+
+  /** 혁(赫) — 백열 붉은 코어 + 고속 충격파 링 */
+  _flairRedCore(tech) {
+    this.player.getAim(this._o, this._d);
+    const origin = this._o.clone(), dir = this._d.clone();
+    const hit = this.raycastAim(origin, dir, MAX_RANGE);
+    const center = hit ? hit.point.clone().addScaledVector(dir, 1.3) : origin.clone().addScaledVector(dir, 120);
+    if (center.y < 1.6) center.y = 1.6;
+    this.destruction.spawnFlash(center, 0.5, 4.2, 0xfff1e0, 0.18, 1.0);
+    this.destruction.spawnRing(center, 0.8, 20, 0xffffff, 0.22, 0.85);
+    this.destruction.spawnRing(center, 0.4, 15, tech.color, 0.34, 0.8);
+    this.destruction.spawnRing(center, 0.2, 9, 0xffc2b8, 0.42, 0.7);
+    this._flashLight(center, 0xffe2d6, 120, 0.3, 52);
+  }
+
+  /** 허식 자(茈) — 푸른 창(좌)과 붉은 혁(우)이 맞부딪혀 융합하는 찰나 + 보라 번개 잔상 */
+  _flairDuality(tech) {
+    this.player.getAim(this._o, this._d);
+    const origin = this._o.clone(), dir = this._d.clone();
+    const { right, up } = this._screenBasis();
+    const p = origin.clone().addScaledVector(dir, 1.7);
+    const left = p.clone().addScaledVector(right, -1.15);
+    const rightP = p.clone().addScaledVector(right, 1.15);
+    this.destruction.spawnFlash(left, 0.2, 1.1, 0x2f8cff, 0.22, 0.9);
+    this.destruction.spawnFlash(rightP, 0.2, 1.1, 0xff3b46, 0.22, 0.9);
+    this.destruction.spawnFlash(p, 0.25, 1.8, 0xb34bff, 0.28, 0.95);
+    for (let i = 0; i < 18; i++) {
+      const k = i % 2;
+      const from = k ? left : rightP;
+      const col = k ? 0x5ab0ff : 0xff6a70;
+      this.destruction.spawnGlow(from.x + rand(-0.2, 0.2), from.y + rand(-0.2, 0.2), from.z + rand(-0.2, 0.2), {
+        color: col, vx: (p.x - from.x) * 4.2, vy: (p.y - from.y) * 4.2, vz: (p.z - from.z) * 4.2,
+        life: 0.2, size0: 0.45, size1: 0.04, alpha: 0.95, drag: 0.2, gravity: 0
+      });
+    }
+    // 보라빛 번개 잔상 (위아래로 튀는 플라즈마)
+    for (let i = 0; i < 12; i++) {
+      const off = new THREE.Vector3(rand(-1.2, 1.2), rand(-1.0, 1.0), rand(-1.2, 1.2));
+      this.destruction.spawnGlow(p.x + off.x, p.y + off.y, p.z + off.z, {
+        color: i % 2 ? 0xd9a8ff : 0x8a5cff, vx: off.x * 7, vy: off.y * 7 + 1, vz: off.z * 7,
+        life: 0.26, size0: 0.35, size1: 0.02, alpha: 0.9, drag: 1.4, gravity: 0
+      });
+    }
+  }
+
+  /** 해(解) — 백·흑·적 삼색의 예리한 참격선 (긋는 각도 angle 그대로) */
+  _flairSlashPalette(tech, opts) {
+    this.player.getAim(this._o, this._d);
+    const origin = this._o.clone(), dir = this._d.clone();
+    const roll = Number.isFinite(opts.angle) ? opts.angle : 0;
+    const pal = tech.slashPalette || [0xffffff, 0x22222a, 0xff2f3a];
+    const filters = [
+      { a: pal[0], b: 0xffe4e0, len: 21, w: 1.9, life: 0.26, d: 0.0, r: roll },
+      { a: pal[1], b: 0x3a3a44, len: 18, w: 1.5, life: 0.24, d: 0.55, r: roll + 0.025 },
+      { a: pal[2], b: 0xff9a90, len: 16, w: 1.4, life: 0.22, d: 1.1, r: roll - 0.025 }
+    ];
+    for (const f of filters) {
+      const start = origin.clone().addScaledVector(dir, 2.3 + f.d);
+      this._spawnTravelSlash(start, dir.clone(), 96, f.r, f.a, f.b, f.len, f.w, f.life, f.d * 0.03);
+    }
+  }
+
+  /** 팔(捌) — 거미줄/격자형 다중 참격 아크 */
+  _flairWebSlash(tech) {
+    this.player.getAim(this._o, this._d);
+    const origin = this._o.clone(), dir = this._d.clone();
+    const hit = this.raycastAim(origin, dir, MAX_RANGE);
+    const center = hit ? hit.point.clone() : origin.clone().addScaledVector(dir, 40);
+    center.addScaledVector(dir, 0.6);
+    if (center.y < 1.5) center.y = 1.5;
+    for (let i = 0; i < 8; i++) {
+      const horizontal = i % 2 === 0;
+      const ang = horizontal ? 0 : Math.PI / 2;
+      const off = ((i >> 1) - 1.5) * 1.5;
+      const pos = new THREE.Vector3().copy(center);
+      pos.y += horizontal ? off : 0;
+      pos.x += horizontal ? 0 : off;
+      const length = horizontal ? rand(9, 13) : rand(7, 10);
+      this.spawnSlashFx(pos, i % 3 === 0 ? 0xffffff : 0xff4b5c, 0xffd9d4, length, rand(1.0, 1.8), ang + rand(-0.08, 0.08), 0.24, 0.03 * i);
+    }
+  }
+
+  /** 개(開) — 두 손 사이에서 타오르는 검은 화로 불꽃 (차지 0.85초) */
+  _flairFurnace(tech) {
+    this.player.getAim(this._o, this._d);
+    const origin = this._o.clone(), dir = this._d.clone();
+    const pos = origin.clone().addScaledVector(dir, 1.6);
+    const dur = Math.max(0.4, (tech.params.castTime || 0.8) + 0.05);
+    let t = 0;
+    const fx = {
+      update: (dt) => {
+        t += dt;
+        const k = Math.min(1, t / dur);
+        // 검은 화로 불꽃: 어두운 연기 덩어리 + 안쪽 주황 잔불
+        for (let i = 0; i < 2; i++) {
+          this.destruction.spawnDust(pos.x + rand(-0.45, 0.45), pos.y + rand(-0.5, 0.3), pos.z + rand(-0.45, 0.45), {
+            color: i === 0 ? 0x140c10 : 0x2a1410, life: rand(0.3, 0.55), size0: 0.5 + k * 0.4, size1: 1.1 + k * 0.5,
+            alpha: 0.55, vx: rand(-0.6, 0.6), vy: rand(1.0, 2.4), vz: rand(-0.6, 0.6), drag: 1.2, gravity: -1.2
+          });
+          this.destruction.spawnGlow(pos.x + rand(-0.28, 0.28), pos.y + rand(-0.35, 0.35), pos.z + rand(-0.28, 0.28), {
+            color: i === 0 ? 0xff7a1a : 0xffc46a, vx: rand(-0.8, 0.8), vy: rand(0.8, 2.2), vz: rand(-0.8, 0.8),
+            life: 0.3, size0: 0.32 + k * 0.2, size1: 0.03, alpha: 0.9, drag: 1.6, gravity: -1
+          });
+        }
+        return t < dur;
+      },
+      dispose: () => {}
+    };
+    this.effects.push(fx);
+    this._flashLight(pos, 0xff5a1a, 36, dur, 20);
+  }
+
+  /** 복마어주자(伏魔御廚子) — 종·북 울림 파동 + 붉은 등롱 불빛 + 참격의 비 예고 */
+  _flairShrineRite(tech) {
+    const pp = this.player.getPosition();
+    const sy = Math.sin(this.player.yaw), cy = Math.cos(this.player.yaw);
+    const cx = clamp(pp.x - sy * 14, -90, 90);
+    const cz = clamp(pp.z - cy * 14, -90, 90);
+    this.destruction.spawnRing({ x: cx, y: 0.2, z: cz }, 3, 24, 0xc21a2c, 0.8, 0.8);
+    this.destruction.spawnRing({ x: cx, y: 10, z: cz }, 1.5, 20, 0xff6a5a, 0.7, 0.55);
+    this._flashLight(new THREE.Vector3(cx, 9, cz), 0xc21a2c, 110, 0.9, 95);
+    for (let i = 0; i < 26; i++) {
+      const a = rand(0, Math.PI * 2), rr = rand(2, 14);
+      this.destruction.spawnGlow(cx + Math.cos(a) * rr, rand(1.5, 9), cz + Math.sin(a) * rr, {
+        color: i % 3 === 0 ? 0xffd0a0 : 0xff5a3c, vx: rand(-0.8, 0.8), vy: rand(0.8, 3.2), vz: rand(-0.8, 0.8),
+        life: rand(0.6, 1.4), size0: rand(0.3, 0.7), size1: 0.04, alpha: 0.9, drag: 0.8, gravity: -0.6
+      });
+    }
+  }
+
+  /** 무량공처(無量空處) — 검은 우주에 쏟아지는 백색 은하 빛줄기 (영역 개방 예열) */
+  _flairGalaxy(tech) {
+    const p = this.player.getPosition();
+    for (let i = 0; i < 34; i++) {
+      const a = (i / 34) * Math.PI * 2 * 3 + rand(-0.3, 0.3);
+      const rr = 1 + (i / 34) * 14;
+      this.destruction.spawnGlow(p.x + Math.cos(a) * rr, p.y + 1 + rand(0.2, 2.2), p.z + Math.sin(a) * rr, {
+        color: i % 3 === 0 ? 0xffffff : (i % 3 === 1 ? 0xbfa4ff : 0x7a5cff),
+        vx: -Math.cos(a) * 1.4, vy: rand(0.4, 1.6), vz: -Math.sin(a) * 1.4,
+        life: rand(0.7, 1.5), size0: rand(0.25, 0.6), size1: 0.02, alpha: 0.9, drag: 0.5, gravity: 0
+      });
+    }
+    this.destruction.spawnRing({ x: p.x, y: p.y + 1.4, z: p.z }, 0.5, 16, 0xd7b8ff, 1.0, 0.6);
   }
 
   /* ------------------------- 무하한 ------------------------- */
@@ -2126,6 +2358,7 @@ export class TechniqueSystem {
   }
 
   reset() {
+    if (this.castGate) this.castGate.reset();
     this.timers = [];
     for (const fx of this.effects) { try { fx.dispose && fx.dispose(); } catch (e) { /* noop */ } }
     this.effects = [];

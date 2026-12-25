@@ -1,5 +1,5 @@
 /*
- * JUJUTSU: AWAKENING — 렌더링 엔진 (Three.js) · v2.0.0
+ * JUJUTSU: AWAKENING — 렌더링 엔진 (Three.js) · v3.0.0
  * ============================================================
  * - ACES Filmic 톤매핑 + sRGB 출력
  * - 절차적 하늘 셰이더(대기 산란 + 태양 + 구름), FogExp2(사실적인 지수 안개), 방향성 그림자
@@ -57,6 +57,52 @@ export const QUALITY_PRESETS = {
     bloomStrength: 0.78,
     bloomRadius: 0.62,
     bloomThreshold: 0.76
+  }
+};
+
+/* v3.0.0 — 시네마틱 조명 프리셋 (설정 메뉴: 황혼 / 밤 / 주간 · 기본값: 황혼=시부야 블루아워) */
+export const LIGHTING_PRESETS = {
+  dusk: {
+    id: 'dusk',
+    label: '황혼 (시부야 블루아워)',
+    sunDir: { x: 0.34, y: 0.10, z: -0.86 },
+    sunColor: 0xff8a4c, sunIntensity: 2.25,
+    hemiSky: 0x6d7fe0, hemiGround: 0x241a34, hemiIntensity: 0.66,
+    fillColor: 0x5f7dff, fillIntensity: 0.5,
+    rimColor: 0xff7a8a, rimIntensity: 0.55,
+    skyTop: 0x0a0f34, skyHorizon: 0xff8a5c, ground: 0x161020, cloud: 0xff9d86,
+    fogColor: 0x3b2a4c, fogDensity: 0.0038,
+    exposure: 1.08, envIntensity: 0.62, sunDisc: 1.0,
+    bloomBoost: 1.35,
+    windowGlow: 2.1, lampGlow: 2.8, neon: 2.2, wetness: 0.85, haloOpacity: 0.9, puddleOpacity: 0.62
+  },
+  night: {
+    id: 'night',
+    label: '밤',
+    sunDir: { x: -0.28, y: 0.36, z: -0.70 },
+    sunColor: 0x9fb6ff, sunIntensity: 0.75,
+    hemiSky: 0x2a3a7a, hemiGround: 0x0c0e18, hemiIntensity: 0.42,
+    fillColor: 0x4057c8, fillIntensity: 0.32,
+    rimColor: 0x8fa8ff, rimIntensity: 0.35,
+    skyTop: 0x03040f, skyHorizon: 0x15204c, ground: 0x080a14, cloud: 0x39446e,
+    fogColor: 0x0d1226, fogDensity: 0.0046,
+    exposure: 1.22, envIntensity: 0.42, sunDisc: 0.5,
+    bloomBoost: 1.55,
+    windowGlow: 2.7, lampGlow: 3.4, neon: 2.7, wetness: 0.95, haloOpacity: 1.0, puddleOpacity: 0.72
+  },
+  day: {
+    id: 'day',
+    label: '주간',
+    sunDir: { x: 0.42, y: 0.72, z: 0.30 },
+    sunColor: 0xfff0da, sunIntensity: 2.7,
+    hemiSky: 0xcfe2ff, hemiGround: 0x3c3f4a, hemiIntensity: 0.8,
+    fillColor: 0x8fb6ff, fillIntensity: 0.42,
+    rimColor: 0xcfe0ff, rimIntensity: 0.32,
+    skyTop: 0x1e4f9c, skyHorizon: 0xcfe2f3, ground: 0x5b6470, cloud: 0xffffff,
+    fogColor: 0x9db6d2, fogDensity: 0.0028,
+    exposure: 1.06, envIntensity: 0.62, sunDisc: 1.0,
+    bloomBoost: 0.9,
+    windowGlow: 0.7, lampGlow: 0.25, neon: 0.9, wetness: 0.25, haloOpacity: 0.12, puddleOpacity: 0.22
   }
 };
 
@@ -181,7 +227,10 @@ export class RendererEngine {
     this.scene.add(this.camera);
 
     // ---- 태양 / 3점 조명 ----
-    this.sunDir = new THREE.Vector3(0.42, 0.72, 0.30).normalize();
+    this.lightingName = (settings && LIGHTING_PRESETS[settings.lighting]) ? settings.lighting : 'dusk';
+    this.onLightingChange = null;
+    const _lp = LIGHTING_PRESETS[this.lightingName];
+    this.sunDir = new THREE.Vector3(_lp.sunDir.x, _lp.sunDir.y, _lp.sunDir.z).normalize();
     this.base = {
       fogColor: new THREE.Color(0x9db6d2),
       fogDensity: 0.0028,
@@ -367,7 +416,7 @@ export class RendererEngine {
     this.composer.setSize(this.width, this.height);
     if (this.bloomPass) {
       const q = this._quality;
-      const moodBoost = this._moodName ? 1.25 : 1.0;
+      const moodBoost = (this.moodTarget && this.moodTarget.bloomBoost) || 1.0;
       this.bloomPass.strength = q.bloom ? q.bloomStrength * moodBoost : 0;
       this.bloomPass.radius = q.bloomRadius;
       this.bloomPass.threshold = q.bloomThreshold;
@@ -378,44 +427,62 @@ export class RendererEngine {
   _moodPreset(name) {
     const b = this.base;
     if (!b) return null;
+    const mk = (o) => ({
+      fogColor: new THREE.Color(o.fogColor), fogDensity: o.fogDensity,
+      skyTop: new THREE.Color(o.skyTop), skyHorizon: new THREE.Color(o.skyHorizon),
+      ground: new THREE.Color(o.ground), cloud: new THREE.Color(o.cloud),
+      exposure: o.exposure, sunIntensity: o.sunIntensity, hemiIntensity: o.hemiIntensity,
+      sunColor: new THREE.Color(o.sunColor), hemiSky: new THREE.Color(o.hemiSky), hemiGround: new THREE.Color(o.hemiGround),
+      fillColor: new THREE.Color(o.fillColor), fillIntensity: o.fillIntensity,
+      rimColor: new THREE.Color(o.rimColor), rimIntensity: o.rimIntensity,
+      sunDir: new THREE.Vector3(o.sunDir.x, o.sunDir.y, o.sunDir.z).normalize(),
+      envIntensity: o.envIntensity, sunDisc: o.sunDisc ?? 1.0, bloomBoost: o.bloomBoost ?? 1.0
+    });
     if (name === 'void') {
-      return {
-        fogColor: new THREE.Color(0x07031a),
-        fogDensity: 0.0085,
-        skyTop: new THREE.Color(0x03010c),
-        skyHorizon: new THREE.Color(0x2a1466),
-        ground: new THREE.Color(0x0a0620),
-        cloud: new THREE.Color(0x9f86ff),
-        exposure: 1.18,
-        sunIntensity: 1.2,
-        hemiIntensity: 0.42
-      };
+      return mk({
+        fogColor: 0x05021a, fogDensity: 0.0085, skyTop: 0x02010a, skyHorizon: 0x2a1466,
+        ground: 0x08051c, cloud: 0x9f86ff, exposure: 1.18,
+        sunIntensity: 1.2, hemiIntensity: 0.42,
+        sunColor: 0xb9a4ff, hemiSky: 0x6a5cff, hemiGround: 0x0a0620,
+        fillColor: 0x7a5cff, fillIntensity: 0.35, rimColor: 0xbfa4ff, rimIntensity: 0.5,
+        sunDir: { x: 0, y: 0.55, z: -0.55 }, envIntensity: 0.4, sunDisc: 0.35, bloomBoost: 1.7
+      });
     }
     if (name === 'shrine') {
-      return {
-        fogColor: new THREE.Color(0x2a0508),
-        fogDensity: 0.0068,
-        skyTop: new THREE.Color(0x120103),
-        skyHorizon: new THREE.Color(0x7a0d14),
-        ground: new THREE.Color(0x1b0305),
-        cloud: new THREE.Color(0xff5a4a),
-        exposure: 0.98,
-        sunIntensity: 1.5,
-        hemiIntensity: 0.45
-      };
+      return mk({
+        fogColor: 0x2a0508, fogDensity: 0.0068, skyTop: 0x120103, skyHorizon: 0x7a0d14,
+        ground: 0x1b0305, cloud: 0xff5a4a, exposure: 0.98,
+        sunIntensity: 1.5, hemiIntensity: 0.45,
+        sunColor: 0xff6a4a, hemiSky: 0x8a1a1e, hemiGround: 0x1b0305,
+        fillColor: 0xff3b30, fillIntensity: 0.3, rimColor: 0xff8a6a, rimIntensity: 0.55,
+        sunDir: { x: 0.2, y: 0.32, z: -0.8 }, envIntensity: 0.5, sunDisc: 0.6, bloomBoost: 1.6
+      });
     }
-    return {
-      fogColor: b.fogColor.clone(),
-      fogDensity: this._quality ? this._quality.fogDensity : b.fogDensity,
-      skyTop: b.skyTop.clone(),
-      skyHorizon: b.skyHorizon.clone(),
-      ground: b.ground.clone(),
-      cloud: b.cloud.clone(),
-      exposure: b.exposure,
-      sunIntensity: b.sunIntensity,
-      hemiIntensity: b.hemiIntensity
-    };
+    const p = LIGHTING_PRESETS[this.lightingName] || LIGHTING_PRESETS.dusk;
+    const out = mk({
+      fogColor: p.fogColor, fogDensity: p.fogDensity * ((this._quality ? this._quality.fogDensity : 0.0028) / 0.0028),
+      skyTop: p.skyTop, skyHorizon: p.skyHorizon, ground: p.ground, cloud: p.cloud,
+      exposure: p.exposure, sunIntensity: p.sunIntensity, hemiIntensity: p.hemiIntensity,
+      sunColor: p.sunColor, hemiSky: p.hemiSky, hemiGround: p.hemiGround,
+      fillColor: p.fillColor, fillIntensity: p.fillIntensity,
+      rimColor: p.rimColor, rimIntensity: p.rimIntensity,
+      sunDir: p.sunDir, envIntensity: p.envIntensity, sunDisc: p.sunDisc, bloomBoost: p.bloomBoost
+    });
+    return out;
   }
+
+  /** v3 — 시네마틱 조명 프리셋 전환: 'dusk'(황혼·기본) | 'night' | 'day' */
+  setLighting(name) {
+    if (!LIGHTING_PRESETS[name]) name = 'dusk';
+    this.lightingName = name;
+    if (!this._moodName) {
+      this.moodTarget = this._moodPreset(null);
+      this._syncComposer();
+    }
+    if (this.onLightingChange) this.onLightingChange(name, LIGHTING_PRESETS[name]);
+  }
+
+  get lighting() { return this.lightingName; }
 
   /** 'void' | 'shrine' | null */
   setMood(name) {
@@ -447,7 +514,6 @@ export class RendererEngine {
     this.renderer.shadowMap.needsUpdate = true;
     if (!this._moodName) {
       this.moodTarget = this._moodPreset(null);
-      this.base.fogDensity = q.fogDensity;
     }
     this._syncComposer();
     this.setResolutionScale(this._resolutionScale);
@@ -500,21 +566,47 @@ export class RendererEngine {
       lerpHexColor(c.skyHorizon, c.skyHorizon, t.skyHorizon, k);
       lerpHexColor(c.ground, c.ground, t.ground, k);
       lerpHexColor(c.cloud, c.cloud, t.cloud, k);
+      lerpHexColor(c.sunColor, c.sunColor, t.sunColor, k);
+      lerpHexColor(c.hemiSky, c.hemiSky, t.hemiSky, k);
+      lerpHexColor(c.hemiGround, c.hemiGround, t.hemiGround, k);
+      lerpHexColor(c.fillColor, c.fillColor, t.fillColor, k);
+      lerpHexColor(c.rimColor, c.rimColor, t.rimColor, k);
+      c.sunDir.lerp(t.sunDir, k).normalize();
       c.fogDensity += (t.fogDensity - c.fogDensity) * k;
       c.exposure += (t.exposure - c.exposure) * k;
       c.sunIntensity += (t.sunIntensity - c.sunIntensity) * k;
       c.hemiIntensity += (t.hemiIntensity - c.hemiIntensity) * k;
+      c.fillIntensity += (t.fillIntensity - c.fillIntensity) * k;
+      c.rimIntensity += (t.rimIntensity - c.rimIntensity) * k;
+      c.envIntensity += (t.envIntensity - c.envIntensity) * k;
+      c.sunDisc += (t.sunDisc - c.sunDisc) * k;
+      c.bloomBoost += (t.bloomBoost - c.bloomBoost) * k;
 
+      this.sunDir.copy(c.sunDir);
       this.scene.fog.color.copy(c.fogColor);
       this.scene.fog.density = c.fogDensity;
       this.renderer.toneMappingExposure = c.exposure;
       this.sun.intensity = c.sunIntensity;
+      this.sun.color.copy(c.sunColor);
       this.hemi.intensity = c.hemiIntensity;
+      this.hemi.color.copy(c.hemiSky);
+      this.hemi.groundColor.copy(c.hemiGround);
+      this.fill.color.copy(c.fillColor);
+      this.fill.intensity = c.fillIntensity;
+      this.rim.color.copy(c.rimColor);
+      this.rim.intensity = c.rimIntensity;
+      if ('environmentIntensity' in this.scene) this.scene.environmentIntensity = c.envIntensity;
+      this.skyUniforms.uSunDir.value.copy(c.sunDir);
+      this.skyUniforms.uSunIntensity.value = c.sunDisc;
       this.skyUniforms.uTop.value.copy(c.skyTop);
       this.skyUniforms.uHorizon.value.copy(c.skyHorizon);
       this.skyUniforms.uGround.value.copy(c.ground);
       this.skyUniforms.uCloudColor.value.copy(c.cloud);
       this.renderer.setClearColor(c.fogColor, 1);
+      if (this.bloomPass) {
+        const q = this._quality;
+        this.bloomPass.strength = q.bloom ? q.bloomStrength * c.bloomBoost : 0;
+      }
     }
   }
 

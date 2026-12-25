@@ -1,5 +1,5 @@
 /*
- * JUJUTSU: AWAKENING — 1인칭 플레이어
+ * JUJUTSU: AWAKENING — 1인칭 플레이어 · v3 (고죠 교복 소매·흰 트림 / 스쿠나 기모노 소매·손등 문신)
  * ==============================================================================
  * · 시야: iPad 터치 드래그(오른쪽 화면) / PC 마우스 PointerLock, 감도 설정 반영
  * · 이동: 왼쪽 화면 가상 조이스틱 / PC WASD, 점프, 비행 토글 + 상승·하강
@@ -363,18 +363,36 @@ export class Player {
     glow.scale.setScalar(0.38);
     root.add(glow);
 
-    // 스쿠나 문신 밴드 (팔뚝 위)
+    // 스쿠나 주술 문신 밴드 (손목·팔뚝 5겹) + 손등 라인 문신 (v3 강화)
     const tattoos = [];
-    for (let i = 0; i < 2; i++) {
+    for (let i = 0; i < 5; i++) {
       const band = new THREE.Mesh(geos.tattoo, mats.dark);
-      band.position.set(0, 0.01, 0.075 + i * 0.07);
+      band.position.set(0, 0.01, 0.052 + i * 0.048);
       band.visible = false;
       root.add(band);
       tattoos.push(band);
     }
+    const handTattooGeo = new THREE.BoxGeometry(0.011, 0.003, 0.086);
+    const handTattoos = [];
+    for (const hx of [-0.026, -0.006, 0.014]) {
+      const line = new THREE.Mesh(handTattooGeo, mats.dark);
+      line.position.set(hx * side, 0.0235, -0.045);
+      line.rotation.y = hx * 3.2 * side;
+      line.visible = false;
+      root.add(line);
+      handTattoos.push(line);
+    }
+
+    // 고죠 검은 고전 교복 소매의 흰 소매 끝 트림 (v3)
+    const trimMat = new THREE.MeshStandardMaterial({ color: 0xf2f6fb, roughness: 0.6, metalness: 0.02, emissive: 0x9fd8ff, emissiveIntensity: 0.35 });
+    const sleeveTrim = new THREE.Mesh(new THREE.TorusGeometry(0.057, 0.009, 6, 20), trimMat);
+    sleeveTrim.rotation.x = Math.PI / 2;
+    sleeveTrim.position.set(0, 0.008, 0.062);
+    sleeveTrim.visible = false;
+    root.add(sleeveTrim);
 
     return {
-      root, isLeft, side, palm, fingers, thumbPivot, thumbSeg, forearm, cuff, glow, glowMat, tattoos,
+      root, isLeft, side, palm, fingers, thumbPivot, thumbSeg, forearm, cuff, glow, glowMat, tattoos, handTattoos, sleeveTrim,
       cur: {
         pos: new THREE.Vector3(...(isLeft ? POSE_TABLE.idle.L.pos : POSE_TABLE.idle.R.pos)),
         rot: new THREE.Euler(...(isLeft ? POSE_TABLE.idle.L.rot : POSE_TABLE.idle.R.rot), 'YXZ'),
@@ -396,9 +414,12 @@ export class Player {
     for (const side of ['L', 'R']) {
       const h = this.hands[side];
       const isSukuna = character.id === 'sukuna';
+      const isGojo = character.id === 'gojo';
       h.tattoos.forEach((b) => { b.visible = isSukuna; });
-      // 스쿠나는 민소매(맨팔)로 보이도록 소매 두께를 줄임
-      h.forearm.scale.set(isSukuna ? 0.86 : 1.02, isSukuna ? 0.86 : 1.02, 1.0);
+      h.handTattoos.forEach((b) => { b.visible = isSukuna; });
+      // 고죠: 검은 고전 교복 소매 + 흰 트림 / 스쿠나: 넓은 기모노 소매
+      h.sleeveTrim.visible = isGojo;
+      h.forearm.scale.set(isSukuna ? 1.12 : 1.02, isSukuna ? 1.12 : 1.02, isSukuna ? 0.94 : 1.0);
       h.glowMat.color.setHex(character.aura.color);
       h.cur.curls = [...PATTERNS.relaxed.curls];
     }

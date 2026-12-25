@@ -7,6 +7,9 @@
  * · v2.0.0: 충분한 피격이 누적되거나 치명타/영역전개/허식 자/개 직격을 맸으면
  *   산산조각 폭발·연기 이펙트와 함께 씬에서 완전히 소멸합니다. (재조립 없음 — 한 번 죽으면 끝)
  * · 체력바·수치 표시·점수·승패 화면은 존재하지 않습니다. (내부 수치로만 소멸 판정)
+ * · v3.0.0: 주령 소환 시 마릿수(1·3·5·10)를 골라 바라보는 지점 기준 원형/부채꼴 대형으로
+ *   간격을 벌려 한 번에 소환합니다. (boss.spawn(typeId, origin, dir, count)) · 최대 동시 36마리.
+ *   보스 모델도 BoxGeometry 없이 Lathe/Sphere/Torus/Cone/Capsule/Tube 유기적 곡면으로 재구성했습니다.
  */
 import * as THREE from '../vendor/three.js';
 import { createBossCombatState, applyBossHit } from './combat.js';
@@ -92,74 +95,131 @@ function makePartBuilder(parts) {
   };
 }
 
+/* ------------------------------------------------------------------ */
+/*  v3.0.0 실사풍 유기적 크리처 모델 빌더                                 */
+/*   BoxGeometry 를 쓰지 않고 Lathe(회전체)·Sphere·Torus·Cone·Capsule·   */
+/*   Tube(곡선 촉수/뿔) 조합 + 갈비뼈·뿔·발광 눈·촉수/날개로             */
+/*   위압적인 실루엣을 만듭니다.                                          */
+/* ------------------------------------------------------------------ */
+
+/** LatheGeometry 프로필(위→아래 반지름 배열)로 유기적 몸통 생성 */
+function latheBody(profile, segs = 18) {
+  const pts = profile.map(([r, y]) => new THREE.Vector2(Math.max(0.001, r), y));
+  return new THREE.LatheGeometry(pts, segs);
+}
+
+/** 곡선 Tube (촉수·갈비·꼬리) */
+function tubeAlong(points, radius = 0.2, radial = 6, segs = 12) {
+  const curve = new THREE.CatmullRomCurve3(points.map((p) => new THREE.Vector3(p[0], p[1], p[2])));
+  return new THREE.TubeGeometry(curve, segs, radius, radial, false);
+}
+
+/** 반원 아치 뿔 (Torform arc) */
+function arcHorn(radius = 0.6, tube = 0.16, arc = Math.PI * 0.85) {
+  return new THREE.TorusGeometry(radius, tube, 7, 14, arc);
+}
+
 function buildCursed() {
   const group = new THREE.Group();
   const parts = [];
   const add = makePartBuilder(parts);
   const M = (o) => new THREE.MeshStandardMaterial(o);
-  const flesh = M({ color: 0x1c1026, roughness: 0.72, metalness: 0.08, emissive: 0x1b0630, emissiveIntensity: 0.5 });
-  const fleshLight = M({ color: 0x2c1a3c, roughness: 0.7, metalness: 0.05 });
-  const glow = M({ color: 0xff58e0, emissive: 0xd12cff, emissiveIntensity: 2.4, roughness: 0.4 });
-  const horn = M({ color: 0xd9cfc2, roughness: 0.8, metalness: 0.05 });
-  const tooth = M({ color: 0xe8dfcf, roughness: 0.6 });
+  const flesh = M({ color: 0x1c1026, roughness: 0.62, metalness: 0.12, emissive: 0x1b0630, emissiveIntensity: 0.55 });
+  const fleshLight = M({ color: 0x2c1a3c, roughness: 0.58, metalness: 0.08 });
+  const glow = M({ color: 0xff58e0, emissive: 0xd12cff, emissiveIntensity: 2.6, roughness: 0.4 });
+  const eyeGlow = M({ color: 0xffe6ff, emissive: 0xff3cf0, emissiveIntensity: 3.2, roughness: 0.3 });
+  const horn = M({ color: 0xd9cfc2, roughness: 0.78, metalness: 0.08 });
+  const tooth = M({ color: 0xe8dfcf, roughness: 0.55 });
+  const rib = M({ color: 0x8a7590, roughness: 0.6, metalness: 0.15 });
 
   const body = new THREE.Group();
   group.add(body);
 
-  // 몸통
-  add(body, new THREE.BoxGeometry(2.6, 2.3, 1.9), flesh, 0, 2.95, 0);
-  add(body, new THREE.SphereGeometry(1.12, 16, 12), fleshLight, 0, 1.85, 0.05).scale.set(1.25, 0.95, 1.05);
-  add(body, new THREE.SphereGeometry(0.5, 12, 10), glow, 0, 3.0, 0.92);
-  // 어깨 혹
-  add(body, new THREE.SphereGeometry(0.85, 12, 10), fleshLight, -1.35, 3.85, -0.1);
-  add(body, new THREE.SphereGeometry(0.85, 12, 10), fleshLight, 1.35, 3.85, -0.1);
-  // 등 가시
-  add(body, new THREE.ConeGeometry(0.3, 1.6, 8), horn, 0, 4.35, -0.9, -0.35, 0, 0);
-  add(body, new THREE.ConeGeometry(0.26, 1.3, 8), horn, -0.75, 4.1, -0.95, -0.45, 0, 0.2);
-  add(body, new THREE.ConeGeometry(0.26, 1.3, 8), horn, 0.75, 4.1, -0.95, -0.45, 0, -0.2);
-
-  // 머리
-  const head = new THREE.Group();
-  head.position.set(0, 4.5, 0.35);
-  body.add(head);
-  add(head, new THREE.SphereGeometry(0.9, 14, 12), flesh, 0, 0.05, 0).scale.set(1, 1.05, 0.95);
-  add(head, new THREE.BoxGeometry(1.25, 0.55, 0.9), fleshLight, 0, -0.45, 0.35);
-  add(head, new THREE.BoxGeometry(1.0, 0.16, 0.2), glow, 0, -0.38, 0.78); // 입
+  // ---- 몸통: 회전체(Lathe) 울퉁불퉁한 흑자색 육체 + 배 + 어깨 혹 ----
+  add(body, latheBody([[0.35, 0.6], [1.05, 1.0], [1.42, 1.75], [1.5, 2.5], [1.32, 3.2], [0.98, 3.85], [0.52, 4.35], [0.18, 4.6]], 20), flesh, 0, 0, 0).scale.set(1.0, 1.0, 0.82);
+  add(body, new THREE.SphereGeometry(1.08, 16, 12), fleshLight, 0, 1.95, 0.42).scale.set(1.15, 1.0, 0.86);
+  add(body, new THREE.SphereGeometry(0.78, 14, 12), fleshLight, -1.42, 3.72, -0.05);
+  add(body, new THREE.SphereGeometry(0.78, 14, 12), fleshLight, 1.42, 3.72, -0.05);
+  // ---- 갈비뼈 아치 (몸통을 감싸는 뼈 고리) ----
   for (let i = 0; i < 4; i++) {
-    add(head, new THREE.ConeGeometry(0.07, 0.24, 5), tooth, -0.36 + i * 0.24, -0.3, 0.9, Math.PI, 0, 0);
+    const y = 2.15 + i * 0.42;
+    const rr = 1.28 - i * 0.12;
+    add(body, new THREE.TorusGeometry(rr, 0.075, 6, 18, Math.PI * 1.15), rib, 0, y, 0.12, Math.PI / 2, 0, -Math.PI * 0.075).scale.set(1, 1, 0.78);
   }
-  // 뿔 2개
-  add(head, new THREE.ConeGeometry(0.24, 1.4, 8), horn, -0.55, 0.85, 0.05, 0, 0, 0.5);
-  add(head, new THREE.ConeGeometry(0.24, 1.4, 8), horn, 0.55, 0.85, 0.05, 0, 0, -0.5);
-  // 눈 4개
-  add(head, new THREE.SphereGeometry(0.15, 8, 8), glow, -0.33, 0.2, 0.82);
-  add(head, new THREE.SphereGeometry(0.15, 8, 8), glow, 0.33, 0.2, 0.82);
-  add(head, new THREE.SphereGeometry(0.11, 8, 8), glow, -0.55, 0.02, 0.7);
-  add(head, new THREE.SphereGeometry(0.11, 8, 8), glow, 0.55, 0.02, 0.7);
+  // ---- 등 가시(뿔) + 척추 능선 ----
+  for (let i = 0; i < 5; i++) {
+    const y = 4.25 - i * 0.52;
+    const h = 1.65 - i * 0.2;
+    add(body, new THREE.ConeGeometry(0.24, h, 8), horn, 0, y, -0.78 - i * 0.06, -0.5 - i * 0.05, 0, 0);
+  }
+  add(body, new THREE.ConeGeometry(0.26, 1.3, 8), horn, -0.8, 4.05, -0.9, -0.55, 0, 0.25);
+  add(body, new THREE.ConeGeometry(0.26, 1.3, 8), horn, 0.8, 4.05, -0.9, -0.55, 0, -0.25);
 
-  // ---- 위쪽 두 팔 (피벗) ----
-  const armL = new THREE.Group(); armL.position.set(-1.6, 3.65, 0); body.add(armL);
-  add(armL, new THREE.CapsuleGeometry(0.34, 1.5, 4, 8), flesh, -0.35, -0.7, 0.1, 0, 0, 0.55);
-  add(armL, new THREE.CapsuleGeometry(0.3, 1.35, 4, 8), fleshLight, -0.85, -1.95, 0.45, -0.6, 0, 0.15);
-  add(armL, new THREE.ConeGeometry(0.4, 1.0, 7), horn, -0.95, -2.75, 0.95, 1.25, 0, 0.1);
-  const armR = new THREE.Group(); armR.position.set(1.6, 3.65, 0); body.add(armR);
-  add(armR, new THREE.CapsuleGeometry(0.34, 1.5, 4, 8), flesh, 0.35, -0.7, 0.1, 0, 0, -0.55);
-  add(armR, new THREE.CapsuleGeometry(0.3, 1.35, 4, 8), fleshLight, 0.85, -1.95, 0.45, -0.6, 0, -0.15);
-  add(armR, new THREE.ConeGeometry(0.4, 1.0, 7), horn, 0.95, -2.75, 0.95, 1.25, 0, -0.1);
+  // ---- 발광 아가리(가슴 중앙의 저주 구체) ----
+  add(body, new THREE.SphereGeometry(0.52, 14, 12), glow, 0, 3.02, 0.95).scale.set(1.0, 0.86, 0.5);
+  add(body, new THREE.TorusGeometry(0.56, 0.1, 8, 20), fleshLight, 0, 3.02, 0.9);
+
+  // ---- 등쪽 촉수 2쌍 (곡선 Tube) ----
+  add(body, tubeAlong([[0.65, 3.6, -0.7], [1.25, 3.2, -1.25], [1.55, 2.2, -1.5], [1.35, 1.15, -1.35]], 0.2, 6, 12), fleshLight, 0, 0, 0);
+  add(body, tubeAlong([[-0.65, 3.6, -0.7], [-1.25, 3.2, -1.25], [-1.55, 2.2, -1.5], [-1.35, 1.15, -1.35]], 0.2, 6, 12), fleshLight, 0, 0, 0);
+  add(body, tubeAlong([[0.35, 1.1, -0.85], [0.9, 0.75, -1.5], [0.6, 0.3, -2.1], [0.1, 0.45, -2.4]], 0.17, 6, 12), flesh, 0, 0, 0);
+  add(body, tubeAlong([[-0.35, 1.1, -0.85], [-0.9, 0.75, -1.5], [-0.6, 0.3, -2.1], [-0.1, 0.45, -2.4]], 0.17, 6, 12), flesh, 0, 0, 0);
+
+  // ---- 날개 (박쥐막 느낌: 얇게 눌린 원뿔 + 뼈대) ----
+  add(body, new THREE.ConeGeometry(1.3, 2.6, 6), fleshLight, -1.9, 3.85, -0.75, 0.35, 0, 1.95).scale.set(0.12, 1, 1);
+  add(body, new THREE.ConeGeometry(1.3, 2.6, 6), fleshLight, 1.9, 3.85, -0.75, 0.35, 0, -1.95).scale.set(0.12, 1, 1);
+
+  // ---- 머리: 둥근 두개골 + 벌어진 아가리(Lathe) + 이빨 고리 + 4눈 + 곡선 뿔 ----
+  const head = new THREE.Group();
+  head.position.set(0, 4.62, 0.3);
+  body.add(head);
+  add(head, new THREE.SphereGeometry(0.92, 18, 14), flesh, 0, 0.12, 0).scale.set(1.05, 1.0, 0.96);
+  add(head, latheBody([[0.12, 0.1], [0.52, -0.05], [0.6, -0.32], [0.42, -0.62], [0.14, -0.78]], 16), fleshLight, 0, -0.5, 0.42).scale.set(1.18, 1.0, 0.92);
+  add(head, new THREE.TorusGeometry(0.6, 0.1, 8, 18, Math.PI), flesh, 0, -0.42, 0.62, 0, 0, 0).scale.set(1.05, 1, 1);
+  for (let i = 0; i < 9; i++) {
+    const a = (i / 8) * Math.PI;
+    const tx = Math.cos(a) * 0.54, tz = 0.64 + Math.sin(a) * 0.02;
+    add(head, new THREE.ConeGeometry(0.07, 0.26, 5), tooth, tx, -0.44 - Math.sin(a) * 0.22, tz + Math.sin(a) * 0.18, Math.PI, 0, 0);
+  }
+  add(head, arcHorn(0.62, 0.18, Math.PI * 0.9), horn, -0.72, 0.62, 0.02, 0, 0, 0.35);
+  add(head, arcHorn(0.62, 0.18, Math.PI * 0.9), horn, 0.72, 0.62, 0.02, 0, 0, -0.35).scale.set(-1, 1, 1);
+  // 눈 4개 (발광)
+  add(head, new THREE.SphereGeometry(0.17, 10, 8), eyeGlow, -0.34, 0.3, 0.82);
+  add(head, new THREE.SphereGeometry(0.17, 10, 8), eyeGlow, 0.34, 0.3, 0.82);
+  add(head, new THREE.SphereGeometry(0.12, 8, 8), eyeGlow, -0.58, 0.14, 0.7);
+  add(head, new THREE.SphereGeometry(0.12, 8, 8), eyeGlow, 0.58, 0.14, 0.7);
+
+  // ---- 위쪽 두 팔 (피벗, 갈고리 손톱) ----
+  const armL = new THREE.Group(); armL.position.set(-1.66, 3.58, 0); body.add(armL);
+  add(armL, new THREE.CapsuleGeometry(0.34, 1.5, 5, 10), flesh, -0.3, -0.72, 0.12, 0, 0, 0.5);
+  add(armL, new THREE.CapsuleGeometry(0.29, 1.35, 5, 10), fleshLight, -0.82, -1.98, 0.48, -0.55, 0, 0.15);
+  add(armL, new THREE.ConeGeometry(0.34, 1.15, 7), horn, -0.96, -2.9, 0.95, 1.25, 0, 0.1);
+  add(armL, new THREE.ConeGeometry(0.2, 0.85, 6), horn, -1.32, -2.72, 0.82, 1.25, 0, 0.55);
+  add(armL, new THREE.SphereGeometry(0.38, 10, 8), fleshLight, -0.62, -1.35, 0.32);
+  const armR = new THREE.Group(); armR.position.set(1.66, 3.58, 0); body.add(armR);
+  add(armR, new THREE.CapsuleGeometry(0.34, 1.5, 5, 10), flesh, 0.3, -0.72, 0.12, 0, 0, -0.5);
+  add(armR, new THREE.CapsuleGeometry(0.29, 1.35, 5, 10), fleshLight, 0.82, -1.98, 0.48, -0.55, 0, -0.15);
+  add(armR, new THREE.ConeGeometry(0.34, 1.15, 7), horn, 0.96, -2.9, 0.95, 1.25, 0, -0.1);
+  add(armR, new THREE.ConeGeometry(0.2, 0.85, 6), horn, 1.32, -2.72, 0.82, 1.25, 0, -0.55);
+  add(armR, new THREE.SphereGeometry(0.38, 10, 8), fleshLight, 0.62, -1.35, 0.32);
 
   // ---- 아래쪽 작은 팔 2개 ----
-  add(body, new THREE.CapsuleGeometry(0.2, 1.0, 3, 6), flesh, -1.1, 2.2, 0.5, -0.5, 0, 0.9);
-  add(body, new THREE.CapsuleGeometry(0.2, 1.0, 3, 6), flesh, 1.1, 2.2, 0.5, -0.5, 0, -0.9);
-  add(body, new THREE.ConeGeometry(0.24, 0.7, 6), horn, -1.42, 1.7, 0.95, 1.3, 0, 0.3);
-  add(body, new THREE.ConeGeometry(0.24, 0.7, 6), horn, 1.42, 1.7, 0.95, 1.3, 0, -0.3);
+  add(body, new THREE.CapsuleGeometry(0.2, 1.0, 4, 8), flesh, -1.12, 2.2, 0.52, -0.5, 0, 0.9);
+  add(body, new THREE.CapsuleGeometry(0.2, 1.0, 4, 8), flesh, 1.12, 2.2, 0.52, -0.5, 0, -0.9);
+  add(body, new THREE.ConeGeometry(0.22, 0.72, 6), horn, -1.44, 1.68, 0.98, 1.3, 0, 0.3);
+  add(body, new THREE.ConeGeometry(0.22, 0.72, 6), horn, 1.44, 1.68, 0.98, 1.3, 0, -0.3);
 
-  // ---- 다리 ----
-  const legL = new THREE.Group(); legL.position.set(-0.75, 1.05, 0); body.add(legL);
-  add(legL, new THREE.CapsuleGeometry(0.45, 0.7, 4, 8), flesh, 0, -0.45, 0);
-  add(legL, new THREE.BoxGeometry(0.95, 0.35, 1.3), fleshLight, 0, -0.88, 0.22);
-  const legR = new THREE.Group(); legR.position.set(0.75, 1.05, 0); body.add(legR);
-  add(legR, new THREE.CapsuleGeometry(0.45, 0.7, 4, 8), flesh, 0, -0.45, 0);
-  add(legR, new THREE.BoxGeometry(0.95, 0.35, 1.3), fleshLight, 0, -0.88, 0.22);
+  // ---- 다리 (둥근 체형 + 발톱) ----
+  const legL = new THREE.Group(); legL.position.set(-0.78, 1.05, 0); body.add(legL);
+  add(legL, new THREE.CapsuleGeometry(0.46, 0.65, 5, 10), flesh, 0, -0.42, 0);
+  add(legL, new THREE.SphereGeometry(0.52, 10, 8), fleshLight, 0, -0.84, 0.22).scale.set(1.0, 0.55, 1.35);
+  add(legL, new THREE.ConeGeometry(0.16, 0.5, 6), horn, -0.24, -0.86, 0.86, 1.4, 0, 0);
+  add(legL, new THREE.ConeGeometry(0.16, 0.5, 6), horn, 0.24, -0.86, 0.86, 1.4, 0, 0);
+  const legR = new THREE.Group(); legR.position.set(0.78, 1.05, 0); body.add(legR);
+  add(legR, new THREE.CapsuleGeometry(0.46, 0.65, 5, 10), flesh, 0, -0.42, 0);
+  add(legR, new THREE.SphereGeometry(0.52, 10, 8), fleshLight, 0, -0.84, 0.22).scale.set(1.0, 0.55, 1.35);
+  add(legR, new THREE.ConeGeometry(0.16, 0.5, 6), horn, -0.24, -0.86, 0.86, 1.4, 0, 0);
+  add(legR, new THREE.ConeGeometry(0.16, 0.5, 6), horn, 0.24, -0.86, 0.86, 1.4, 0, 0);
 
   return {
     group, body, parts,
@@ -174,81 +234,91 @@ function buildMahoraga() {
   const parts = [];
   const add = makePartBuilder(parts);
   const M = (o) => new THREE.MeshStandardMaterial(o);
-  const white = M({ color: 0xe8e3d8, roughness: 0.6, metalness: 0.05 });
-  const grey = M({ color: 0xb8b3a8, roughness: 0.65, metalness: 0.08 });
-  const dark = M({ color: 0x2b2c31, roughness: 0.5, metalness: 0.35 });
-  const blade = M({ color: 0xd2d9e2, roughness: 0.22, metalness: 0.92 });
-  const eye = M({ color: 0xbff4ff, emissive: 0x63d8ff, emissiveIntensity: 2.2, roughness: 0.3 });
-  const gold = M({ color: 0xc9a45c, roughness: 0.45, metalness: 0.7 });
+  const white = M({ color: 0xe8e3d8, roughness: 0.58, metalness: 0.06 });
+  const grey = M({ color: 0xb8b3a8, roughness: 0.62, metalness: 0.1 });
+  const dark = M({ color: 0x2b2c31, roughness: 0.48, metalness: 0.38 });
+  const blade = M({ color: 0xd2d9e2, roughness: 0.18, metalness: 0.95 });
+  const eye = M({ color: 0xbff4ff, emissive: 0x63d8ff, emissiveIntensity: 2.6, roughness: 0.3 });
+  const gold = M({ color: 0xc9a45c, roughness: 0.42, metalness: 0.75 });
 
   const body = new THREE.Group();
   group.add(body);
 
-  // 다리
+  // ---- 다리 (근육질 캡슐 + 구형 무릎/발) ----
   const legL = new THREE.Group(); legL.position.set(-0.68, 2.3, 0); body.add(legL);
-  add(legL, new THREE.CapsuleGeometry(0.33, 1.25, 4, 8), white, 0, -0.75, 0.05);
-  add(legL, new THREE.BoxGeometry(0.62, 0.35, 1.05), grey, 0, -1.68, 0.22);
-  add(legL, new THREE.SphereGeometry(0.28, 8, 8), dark, 0, -0.1, 0);
+  add(legL, new THREE.CapsuleGeometry(0.34, 1.2, 5, 10), white, 0, -0.72, 0.04);
+  add(legL, new THREE.SphereGeometry(0.34, 10, 8), dark, 0, -0.08, 0);
+  add(legL, new THREE.SphereGeometry(0.4, 10, 8), grey, 0, -1.5, 0.16).scale.set(1.0, 0.6, 1.35);
+  add(legL, new THREE.ConeGeometry(0.16, 0.6, 6), grey, 0, -1.62, 0.78, 1.45, 0, 0);
   const legR = new THREE.Group(); legR.position.set(0.68, 2.3, 0); body.add(legR);
-  add(legR, new THREE.CapsuleGeometry(0.33, 1.25, 4, 8), white, 0, -0.75, 0.05);
-  add(legR, new THREE.BoxGeometry(0.62, 0.35, 1.05), grey, 0, -1.68, 0.22);
-  add(legR, new THREE.SphereGeometry(0.28, 8, 8), dark, 0, -0.1, 0);
+  add(legR, new THREE.CapsuleGeometry(0.34, 1.2, 5, 10), white, 0, -0.72, 0.04);
+  add(legR, new THREE.SphereGeometry(0.34, 10, 8), dark, 0, -0.08, 0);
+  add(legR, new THREE.SphereGeometry(0.4, 10, 8), grey, 0, -1.5, 0.16).scale.set(1.0, 0.6, 1.35);
+  add(legR, new THREE.ConeGeometry(0.16, 0.6, 6), grey, 0, -1.62, 0.78, 1.45, 0, 0);
 
-  // 허리/몸통
-  add(body, new THREE.BoxGeometry(1.1, 0.8, 0.85), grey, 0, 2.55, 0);
-  add(body, new THREE.BoxGeometry(2.05, 2.05, 1.25), white, 0, 3.72, 0);
-  add(body, new THREE.BoxGeometry(1.3, 0.7, 1.3), grey, 0, 4.62, 0);
-  // 가슴 무늬
-  add(body, new THREE.BoxGeometry(0.12, 1.5, 0.08), gold, 0, 3.8, 0.66);
-  add(body, new THREE.BoxGeometry(1.2, 0.12, 0.08), gold, 0, 4.1, 0.66);
-  // 어깨
-  add(body, new THREE.SphereGeometry(0.68, 12, 10), white, -1.32, 4.55, 0);
-  add(body, new THREE.SphereGeometry(0.68, 12, 10), white, 1.32, 4.55, 0);
-
-  // 머리
-  const head = new THREE.Group();
-  head.position.set(0, 5.25, 0.05);
-  body.add(head);
-  add(head, new THREE.BoxGeometry(0.58, 0.74, 0.62), white, 0, 0, 0);
-  add(head, new THREE.BoxGeometry(0.5, 0.14, 0.1), grey, 0, -0.36, 0.3);
-  // 네 개의 눈
-  add(head, new THREE.BoxGeometry(0.14, 0.08, 0.06), eye, -0.14, 0.14, 0.32);
-  add(head, new THREE.BoxGeometry(0.14, 0.08, 0.06), eye, 0.14, 0.14, 0.32);
-  add(head, new THREE.BoxGeometry(0.11, 0.06, 0.06), eye, -0.13, 0.0, 0.32);
-  add(head, new THREE.BoxGeometry(0.11, 0.06, 0.06), eye, 0.13, 0.0, 0.32);
-  // 머리 위 뿔 장식
-  add(head, new THREE.ConeGeometry(0.1, 0.5, 6), grey, -0.24, 0.55, 0, 0, 0, 0.25);
-  add(head, new THREE.ConeGeometry(0.1, 0.5, 6), grey, 0.24, 0.55, 0, 0, 0, -0.25);
-
-  // ---- 여덟 바퀴 (머리 위 후광) ----
-  const wheel = new THREE.Group();
-  wheel.position.set(0, 6.95, -0.08);
-  body.add(wheel);
-  add(wheel, new THREE.TorusGeometry(1.28, 0.11, 8, 32), dark, 0, 0, 0);
-  add(wheel, new THREE.TorusGeometry(0.86, 0.045, 6, 24), gold, 0, 0, 0);
-  for (let i = 0; i < 4; i++) {
-    add(wheel, new THREE.BoxGeometry(0.09, 2.5, 0.09), dark, 0, 0, 0, 0, 0, (Math.PI / 4) * i);
+  // ---- 몸통: 회전체(Lathe) 역삼각형 거신 체형 + 가슴 근육 ----
+  add(body, latheBody([[0.42, 2.25], [0.72, 2.5], [0.85, 2.95], [1.12, 3.5], [1.22, 4.1], [1.08, 4.6], [0.72, 4.95], [0.36, 5.1]], 18), white, 0, 0, 0).scale.set(1.0, 1.0, 0.72);
+  add(body, new THREE.SphereGeometry(0.72, 12, 10), grey, -0.5, 3.9, 0.5).scale.set(1.0, 0.8, 0.55);
+  add(body, new THREE.SphereGeometry(0.72, 12, 10), grey, 0.5, 3.9, 0.5).scale.set(1.0, 0.8, 0.55);
+  // 가슴 금장 십자 무늬 (얇은 튜브)
+  add(body, new THREE.CylinderGeometry(0.05, 0.05, 1.5, 6), gold, 0, 3.8, 0.78);
+  add(body, new THREE.CylinderGeometry(0.05, 0.05, 1.15, 6), gold, 0, 4.05, 0.78, 0, 0, Math.PI / 2);
+  // 갈비뼈
+  for (let i = 0; i < 3; i++) {
+    add(body, new THREE.TorusGeometry(0.9 - i * 0.07, 0.055, 6, 16, Math.PI * 1.1), grey, 0, 3.1 + i * 0.26, 0.2, Math.PI / 2, 0, -Math.PI * 0.05).scale.set(1, 1, 0.7);
   }
-  add(wheel, new THREE.SphereGeometry(0.22, 8, 8), gold, 0, 0, 0);
+  // 어깨
+  add(body, new THREE.SphereGeometry(0.68, 14, 12), white, -1.34, 4.52, 0);
+  add(body, new THREE.SphereGeometry(0.68, 14, 12), white, 1.34, 4.52, 0);
+  add(body, new THREE.ConeGeometry(0.26, 1.1, 8), grey, -1.62, 5.05, -0.1, -0.25, 0, 0.65);
+  add(body, new THREE.ConeGeometry(0.26, 1.1, 8), grey, 1.62, 5.05, -0.1, -0.25, 0, -0.65);
 
-  // ---- 오른팔: 팔척검 ----
+  // ---- 머리: 구형 두개골 + 턱 + 4눈 + 뿔 ----
+  const head = new THREE.Group();
+  head.position.set(0, 5.32, 0.05);
+  body.add(head);
+  add(head, new THREE.SphereGeometry(0.4, 16, 12), white, 0, 0, 0).scale.set(0.9, 1.08, 0.95);
+  add(head, latheBody([[0.18, -0.08], [0.32, -0.22], [0.24, -0.42], [0.08, -0.5]], 14), grey, 0, -0.28, 0.14).scale.set(1.05, 1, 0.85);
+  for (const ex of [-0.15, 0.15]) {
+    add(head, new THREE.SphereGeometry(0.075, 8, 6), eye, ex, 0.12, 0.33);
+    add(head, new THREE.SphereGeometry(0.06, 8, 6), eye, ex, -0.02, 0.34);
+  }
+  add(head, new THREE.ConeGeometry(0.1, 0.55, 7), grey, -0.26, 0.52, 0, 0, 0, 0.3);
+  add(head, new THREE.ConeGeometry(0.1, 0.55, 7), grey, 0.26, 0.52, 0, 0, 0, -0.3);
+  add(head, new THREE.SphereGeometry(0.1, 8, 6), gold, 0, 0.34, 0.26); // 이마 금장
+
+  // ---- 여덟 바퀴 (머리 위 후광): 토러스 + 원통 살 + 허브 ----
+  const wheel = new THREE.Group();
+  wheel.position.set(0, 7.0, -0.08);
+  body.add(wheel);
+  add(wheel, new THREE.TorusGeometry(1.28, 0.11, 8, 36), dark, 0, 0, 0);
+  add(wheel, new THREE.TorusGeometry(0.86, 0.045, 6, 28), gold, 0, 0, 0);
+  for (let i = 0; i < 4; i++) {
+    add(wheel, new THREE.CylinderGeometry(0.045, 0.045, 2.5, 6), dark, 0, 0, 0, 0, 0, (Math.PI / 4) * i);
+  }
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2;
+    add(wheel, new THREE.SphereGeometry(0.1, 8, 6), gold, Math.cos(a) * 1.28, Math.sin(a) * 1.28, 0);
+  }
+  add(wheel, new THREE.SphereGeometry(0.22, 10, 8), gold, 0, 0, 0);
+
+  // ---- 오른팔: 팔척검 (긴 곡선 칼날 — 원뿔/팔면체 변형) ----
   const armR = new THREE.Group();
-  armR.position.set(1.35, 4.5, 0);
+  armR.position.set(1.36, 4.48, 0);
   body.add(armR);
-  add(armR, new THREE.BoxGeometry(0.5, 1.5, 0.52), white, 0, -0.7, 0);
-  add(armR, new THREE.SphereGeometry(0.3, 8, 8), dark, 0, -1.45, 0);
-  // 칼날 (아래로 길게)
-  add(armR, new THREE.BoxGeometry(0.3, 3.1, 0.92), blade, 0.14, -2.55, 0.32, 0.12, 0, 0.06);
-  add(armR, new THREE.ConeGeometry(0.52, 1.0, 4), blade, 0.27, -4.05, 0.55, Math.PI + 0.12, 0.78, 0.06).scale.set(0.32, 0.9, 0.9);
-  add(armR, new THREE.BoxGeometry(0.62, 0.26, 1.0), gold, 0.04, -1.12, 0.16);
+  add(armR, new THREE.CapsuleGeometry(0.28, 1.2, 5, 10), white, 0, -0.7, 0);
+  add(armR, new THREE.SphereGeometry(0.3, 10, 8), dark, 0, -1.45, 0);
+  add(armR, new THREE.CylinderGeometry(0.14, 0.16, 3.4, 8), blade, 0.16, -2.55, 0.3, 0.12, 0, 0.06).scale.set(0.42, 1, 1.9);
+  add(armR, new THREE.ConeGeometry(0.55, 1.6, 6), blade, 0.27, -4.52, 0.56, Math.PI + 0.12, 0, 0.06).scale.set(0.3, 0.9, 0.95);
+  add(armR, new THREE.TorusGeometry(0.3, 0.07, 6, 14), gold, 0.04, -1.12, 0.16, Math.PI / 2, 0, 0);
 
   // ---- 왼팔 ----
   const armL = new THREE.Group();
-  armL.position.set(-1.35, 4.5, 0);
+  armL.position.set(-1.36, 4.48, 0);
   body.add(armL);
-  add(armL, new THREE.BoxGeometry(0.5, 1.5, 0.52), white, 0, -0.7, 0);
-  add(armL, new THREE.BoxGeometry(0.46, 1.45, 0.48), grey, 0, -1.9, 0.12, -0.18, 0, 0);
-  add(armL, new THREE.SphereGeometry(0.42, 10, 8), white, 0, -2.72, 0.3);
+  add(armL, new THREE.CapsuleGeometry(0.28, 1.2, 5, 10), white, 0, -0.7, 0);
+  add(armL, new THREE.CapsuleGeometry(0.25, 1.15, 5, 10), grey, 0, -1.9, 0.12, -0.18, 0, 0);
+  add(armL, new THREE.SphereGeometry(0.42, 12, 10), white, 0, -2.74, 0.3);
 
   return {
     group, body, parts,
@@ -263,61 +333,61 @@ function buildPhantom() {
   const parts = [];
   const add = makePartBuilder(parts);
   const M = (o) => new THREE.MeshStandardMaterial(o);
-  const jacket = M({ color: 0x0d1424, roughness: 0.75, metalness: 0.05 });
-  const jacket2 = M({ color: 0x18233a, roughness: 0.7, metalness: 0.05 });
+  const jacket = M({ color: 0x0d1424, roughness: 0.72, metalness: 0.06 });
+  const jacket2 = M({ color: 0x18233a, roughness: 0.66, metalness: 0.06 });
   const pants = M({ color: 0x0b0f18, roughness: 0.8, metalness: 0.03 });
-  const skin = M({ color: 0xf1d1bd, roughness: 0.6, metalness: 0.02 });
-  const hair = M({ color: 0xf2f5f8, roughness: 0.55, metalness: 0.05, emissive: 0x6fa8cc, emissiveIntensity: 0.25 });
-  const blind = M({ color: 0x142433, roughness: 0.4, metalness: 0.3, emissive: 0x39b9ff, emissiveIntensity: 1.6 });
+  const skin = M({ color: 0xf1d1bd, roughness: 0.56, metalness: 0.02 });
+  const hair = M({ color: 0xf2f5f8, roughness: 0.5, metalness: 0.06, emissive: 0x6fa8cc, emissiveIntensity: 0.3 });
+  const blind = M({ color: 0x142433, roughness: 0.4, metalness: 0.3, emissive: 0x39b9ff, emissiveIntensity: 1.8 });
+  const cyan = M({ color: 0x4cc9ff, emissive: 0x2b9bd6, emissiveIntensity: 1.1, roughness: 0.45 });
   const orbMat = new THREE.MeshBasicMaterial({ color: 0x63d2ff, transparent: true, opacity: 0.92, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
   const orbRed = new THREE.MeshBasicMaterial({ color: 0xff5a64, transparent: true, opacity: 0.92, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
 
   const body = new THREE.Group();
   group.add(body);
 
-  // 다리
+  // ---- 다리 (캡슐 + 구형 신발) ----
   const legL = new THREE.Group(); legL.position.set(-0.26, 2.6, 0); body.add(legL);
-  add(legL, new THREE.BoxGeometry(0.3, 1.15, 0.32), pants, 0, -0.6, 0);
-  add(legL, new THREE.BoxGeometry(0.32, 0.26, 0.56), jacket, 0, -1.25, 0.1);
+  add(legL, new THREE.CapsuleGeometry(0.16, 1.0, 4, 8), pants, 0, -0.6, 0);
+  add(legL, new THREE.SphereGeometry(0.2, 10, 8), jacket, 0, -1.28, 0.14).scale.set(0.95, 0.62, 1.5);
   const legR = new THREE.Group(); legR.position.set(0.26, 2.6, 0); body.add(legR);
-  add(legR, new THREE.BoxGeometry(0.3, 1.15, 0.32), pants, 0, -0.6, 0);
-  add(legR, new THREE.BoxGeometry(0.32, 0.26, 0.56), jacket, 0, -1.25, 0.1);
+  add(legR, new THREE.CapsuleGeometry(0.16, 1.0, 4, 8), pants, 0, -0.6, 0);
+  add(legR, new THREE.SphereGeometry(0.2, 10, 8), jacket, 0, -1.28, 0.14).scale.set(0.95, 0.62, 1.5);
 
-  // 몸통 (하이칼라 재킷)
-  add(body, new THREE.BoxGeometry(1.0, 1.4, 0.52), jacket, 0, 3.3, 0);
-  add(body, new THREE.BoxGeometry(0.6, 0.34, 0.58), jacket2, 0, 4.08, 0);
-  // 재킷 자락
-  add(body, new THREE.BoxGeometry(0.44, 1.35, 0.16), jacket, -0.3, 2.3, -0.24, 0.22, 0, 0.05);
-  add(body, new THREE.BoxGeometry(0.44, 1.35, 0.16), jacket, 0.3, 2.3, -0.24, 0.22, 0, -0.05);
+  // ---- 몸통 (하이칼라 재킷: Lathe 로 허리에서 어깨로 퍼지는 실루엣) ----
+  add(body, latheBody([[0.3, 2.56], [0.44, 2.75], [0.42, 3.2], [0.5, 3.7], [0.6, 4.05], [0.42, 4.28], [0.24, 4.38]], 18), jacket, 0, 0, 0).scale.set(1.0, 1.0, 0.66);
+  add(body, new THREE.TorusGeometry(0.34, 0.1, 8, 18), jacket2, 0, 4.18, 0, Math.PI / 2, 0, 0).scale.set(1, 1, 0.75);
+  // 재킷 자락 (곡면 튜브)
+  add(body, tubeAlong([[-0.3, 2.95, -0.2], [-0.4, 2.3, -0.3], [-0.34, 1.7, -0.32]], 0.13, 6, 8), jacket, 0, 0, 0);
+  add(body, tubeAlong([[0.3, 2.95, -0.2], [0.4, 2.3, -0.3], [0.34, 1.7, -0.32]], 0.13, 6, 8), jacket, 0, 0, 0);
   // 벨트/포인트
-  add(body, new THREE.BoxGeometry(1.03, 0.09, 0.54), M({ color: 0x4cc9ff, emissive: 0x2b9bd6, emissiveIntensity: 0.8, roughness: 0.5 }), 0, 2.68, 0);
+  add(body, new THREE.TorusGeometry(0.42, 0.045, 6, 18), cyan, 0, 2.72, 0, Math.PI / 2, 0, 0).scale.set(1, 1, 0.68);
+  // 가슴 단추 라인
+  add(body, new THREE.CylinderGeometry(0.022, 0.022, 1.3, 6), cyan, 0, 3.5, 0.3, 0.12, 0, 0);
 
-  // 머리
+  // ---- 머리: 구형 + 눈가리개(토러스 밴드) + 하얀 머리카락(구+뿔 모발) ----
   const head = new THREE.Group();
-  head.position.set(0, 4.52, 0.02);
+  head.position.set(0, 4.56, 0.02);
   body.add(head);
-  add(head, new THREE.SphereGeometry(0.33, 14, 12), skin, 0, 0, 0);
-  // 눈가리개
-  add(head, new THREE.BoxGeometry(0.66, 0.17, 0.62), blind, 0, 0.05, 0.02);
-  // 하얀 머리카락
-  add(head, new THREE.SphereGeometry(0.39, 12, 10), hair, 0, 0.2, -0.05).scale.set(1.05, 0.82, 1.05);
-  add(head, new THREE.ConeGeometry(0.14, 0.42, 6), hair, -0.2, 0.42, 0.2, 0.25, 0, 0.35);
-  add(head, new THREE.ConeGeometry(0.15, 0.48, 6), hair, 0.02, 0.48, 0.22, 0.3, 0, 0);
-  add(head, new THREE.ConeGeometry(0.14, 0.42, 6), hair, 0.22, 0.42, 0.2, 0.25, 0, -0.35);
+  add(head, new THREE.SphereGeometry(0.34, 16, 12), skin, 0, 0, 0);
+  add(head, new THREE.TorusGeometry(0.35, 0.09, 8, 20), blind, 0, 0.04, 0, Math.PI / 2, 0, 0).scale.set(1.0, 1.0, 0.98);
+  add(head, new THREE.SphereGeometry(0.4, 14, 10), hair, 0, 0.18, -0.06).scale.set(1.06, 0.86, 1.06);
+  add(head, new THREE.ConeGeometry(0.14, 0.44, 6), hair, -0.2, 0.42, 0.18, 0.25, 0, 0.35);
+  add(head, new THREE.ConeGeometry(0.15, 0.5, 6), hair, 0.02, 0.48, 0.2, 0.3, 0, 0);
+  add(head, new THREE.ConeGeometry(0.14, 0.44, 6), hair, 0.22, 0.42, 0.18, 0.25, 0, -0.35);
 
-  // 팔 + 손끝의 빛 구체
-  const armL = new THREE.Group(); armL.position.set(-0.68, 3.85, 0); body.add(armL);
-  add(armL, new THREE.BoxGeometry(0.24, 0.95, 0.26), jacket, 0, -0.45, 0);
-  add(armL, new THREE.BoxGeometry(0.22, 1.0, 0.24), jacket2, 0, -1.22, 0.16, -0.32, 0, 0);
-  add(armL, new THREE.SphereGeometry(0.13, 8, 8), skin, 0, -1.76, 0.42);
-  const orbL = add(armL, new THREE.SphereGeometry(0.22, 12, 10), orbMat, 0, -1.88, 0.62);
+  // ---- 팔 + 손끝의 빛 구체 (캡슐 팔, 구형 손) ----
+  const armL = new THREE.Group(); armL.position.set(-0.66, 3.85, 0); body.add(armL);
+  add(armL, new THREE.CapsuleGeometry(0.13, 0.7, 4, 8), jacket, 0, -0.45, 0);
+  add(armL, new THREE.CapsuleGeometry(0.12, 0.75, 4, 8), jacket2, 0, -1.2, 0.14, -0.32, 0, 0);
+  add(armL, new THREE.SphereGeometry(0.13, 10, 8), skin, 0, -1.76, 0.42);
+  const orbL = add(armL, new THREE.SphereGeometry(0.23, 14, 10), orbMat, 0, -1.88, 0.62);
   orbL.castShadow = false;
-
-  const armR = new THREE.Group(); armR.position.set(0.68, 3.85, 0); body.add(armR);
-  add(armR, new THREE.BoxGeometry(0.24, 0.95, 0.26), jacket, 0, -0.45, 0);
-  add(armR, new THREE.BoxGeometry(0.22, 1.0, 0.24), jacket2, 0, -1.22, 0.16, -0.32, 0, 0);
-  add(armR, new THREE.SphereGeometry(0.13, 8, 8), skin, 0, -1.76, 0.42);
-  const orbR = add(armR, new THREE.SphereGeometry(0.22, 12, 10), orbRed, 0, -1.88, 0.62);
+  const armR = new THREE.Group(); armR.position.set(0.66, 3.85, 0); body.add(armR);
+  add(armR, new THREE.CapsuleGeometry(0.13, 0.7, 4, 8), jacket, 0, -0.45, 0);
+  add(armR, new THREE.CapsuleGeometry(0.12, 0.75, 4, 8), jacket2, 0, -1.2, 0.14, -0.32, 0, 0);
+  add(armR, new THREE.SphereGeometry(0.13, 10, 8), skin, 0, -1.76, 0.42);
+  const orbR = add(armR, new THREE.SphereGeometry(0.23, 14, 10), orbRed, 0, -1.88, 0.62);
   orbR.castShadow = false;
 
   return {
@@ -781,6 +851,28 @@ export class Boss {
   }
 }
 
+/** v3 — 최대 동시 소환 주령 수 (넉넉히 상향) */
+export const BOSS_MAX_COUNT = 36;
+
+/**
+ * v3 — N마리 원형/부채꼴 대형 오프셋 (로컬 좌표: fx=오른쪽, fz=앞쪽).
+ * 1마리 → 중심 1점, 3/5마리 → 중심 + 고리(부채꼴), 10마리 → 여러 겹 원형 대형.
+ * 순수 함수라 Node 단위 검사로 간격을 검증합니다.
+ */
+export function formationOffsets(count, spacing = 6.5) {
+  const n = Math.max(1, Math.min(40, Math.floor(Number(count) || 1)));
+  const out = [];
+  if (n === 1) return [{ fx: 0, fz: 0 }];
+  const golden = Math.PI * (3 - Math.sqrt(5)); // 황금각 나선 → 겹치지 않는 균일 간격
+  out.push({ fx: 0, fz: 0 });
+  for (let i = 1; i < n; i++) {
+    const r = spacing * Math.sqrt(i) * 0.92;
+    const a = i * golden;
+    out.push({ fx: Math.cos(a) * r, fz: Math.sin(a) * r });
+  }
+  return out;
+}
+
 /* ================================================================== */
 /*  BossManager                                                        */
 /* ================================================================== */
@@ -846,40 +938,87 @@ export class BossManager {
     return { x: clamp(fx, -130, 130), z: clamp(fz, -130, 130) };
   }
 
-  spawn(typeId, origin, dir) {
-    const type = BOSS_TYPES[typeId];
-    if (!type) return null;
-    if (this.bosses.length >= 8) {
-      // 너무 많으면 가장 오래된 보스 제거
-      this.removeBoss(this.bosses[0], true);
+  /** 소환 위치가 지면·자유 공간이며 다른 보스와 겹치지 않는지 확인하고, 막히면 근처로 밀어 찾음 */
+  _findFreeSpotNear(x, z, radius) {
+    const test = (tx, tz) => {
+      tx = clamp(tx, -130, 130); tz = clamp(tz, -130, 130);
+      if (!this.world.hasGround(tx, tz)) return null;
+      if (!this.world.isFreeSpot(tx, tz, radius, 3.5)) return null;
+      for (const b of this.bosses) {
+        if (!b.alive || b.dying) continue;
+        if (Math.hypot(b.group.position.x - tx, b.group.position.z - tz) < b.radius + radius + 0.8) return null;
+      }
+      return { x: tx, z: tz };
+    };
+    let p = test(x, z);
+    if (p) return p;
+    for (let ring = 1; ring <= 5; ring++) {
+      for (let k = 0; k < 8; k++) {
+        const a = (k / 8) * Math.PI * 2;
+        p = test(x + Math.cos(a) * ring * radius * 1.5, z + Math.sin(a) * ring * radius * 1.5);
+        if (p) return p;
+      }
     }
-    const pt = this.computeSpawnPoint(origin, dir, type.radius + 0.4);
-    const boss = new Boss(typeId, pt.x, pt.z, this);
-    boss.id = ++this._idSeq;
-    this.bosses.push(boss);
+    return { x: clamp(x, -130, 130), z: clamp(z, -130, 130) };
+  }
 
-    // 소환 포탈 연출
-    this.destruction.spawnRing({ x: pt.x, y: 0.12, z: pt.z }, 0.6, type.radius * 3.6, type.color, 0.85, 0.95);
-    this.destruction.spawnRing({ x: pt.x, y: 0.3, z: pt.z }, 0.4, type.radius * 2.4, 0xffffff, 0.6, 0.6);
-    this.destruction.spawnFlash({ x: pt.x, y: 1.6, z: pt.z }, 0.6, type.radius * 2.2, type.color, 0.45, 0.85);
-    for (let i = 0; i < 22; i++) {
-      const a = Math.random() * Math.PI * 2;
-      this.destruction.spawnDust(pt.x + Math.cos(a) * rand(0.5, 3), rand(0.3, 2.5), pt.z + Math.sin(a) * rand(0.5, 3), {
-        color: 0x2b2333, life: rand(0.8, 1.8), size0: 1.4, size1: rand(4, 7), alpha: 0.62,
-        vx: Math.cos(a) * rand(1, 4), vy: rand(0.5, 2.2), vz: Math.sin(a) * rand(1, 4)
-      });
-    }
-    for (let i = 0; i < 18; i++) {
-      const a = Math.random() * Math.PI * 2;
-      this.destruction.spawnGlow(pt.x + Math.cos(a) * rand(0.3, 2), rand(0.3, 3), pt.z + Math.sin(a) * rand(0.3, 2), {
-        color: type.color, vx: Math.cos(a) * rand(1, 4), vy: rand(1, 6), vz: Math.sin(a) * rand(1, 4),
-        life: rand(0.4, 1.0), size0: rand(0.4, 1.0), size1: 0.04, alpha: 0.95, drag: 1.5, gravity: 1
-      });
+  /**
+   * v3 — 보스 소환. count(1·3·5·10) 마리를 바라보는 지점 기준 원형/부채꼴 대형으로 간격을 벌려 소환.
+   * @returns count===1 이면 Boss, 여러 마리면 Boss[] (실패 시 null / [])
+   */
+  spawn(typeId, origin, dir, count = 1) {
+    const type = BOSS_TYPES[typeId];
+    if (!type) return count === 1 ? null : [];
+    const want = Math.max(1, Math.min(40, Math.floor(Number(count) || 1)));
+    const base = this.computeSpawnPoint(origin, dir, type.radius + 0.4);
+
+    // 정면 방향(수평)과 오른쪽 벡터
+    let fx = dir.x, fz = dir.z;
+    let fl = Math.hypot(fx, fz);
+    if (fl < 1e-4) { fx = 0; fz = -1; fl = 1; }
+    fx /= fl; fz /= fl;
+    const rx = fz, rz = -fx; // 오른쪽 = 정면을 시계방향으로 90° 회전
+
+    const spacing = type.radius * 2 + 2.8;
+    const offs = formationOffsets(want, spacing);
+    const made = [];
+    for (let i = 0; i < offs.length; i++) {
+      // 최대 동시 수 제한 — 넘치면 가장 오래된 보스부터 정리
+      while (this.bosses.length >= BOSS_MAX_COUNT) this.removeBoss(this.bosses[0], true);
+      const o = offs[i];
+      const tx = base.x + rx * o.fx + fx * o.fz;
+      const tz = base.z + rz * o.fx + fz * o.fz;
+      const pt = this._findFreeSpotNear(tx, tz, type.radius + 0.4);
+      const boss = new Boss(typeId, pt.x, pt.z, this);
+      boss.id = ++this._idSeq;
+      this.bosses.push(boss);
+      made.push(boss);
+
+      // 소환 포탈 연출 (마릿수가 많을수록 소폭 축소)
+      const fxScale = want > 1 ? 0.8 : 1;
+      this.destruction.spawnRing({ x: pt.x, y: 0.12, z: pt.z }, 0.6, type.radius * 3.6 * fxScale, type.color, 0.85, 0.95);
+      this.destruction.spawnRing({ x: pt.x, y: 0.3, z: pt.z }, 0.4, type.radius * 2.4 * fxScale, 0xffffff, 0.6, 0.6);
+      this.destruction.spawnFlash({ x: pt.x, y: 1.6, z: pt.z }, 0.6, type.radius * 2.2 * fxScale, type.color, 0.45, 0.85);
+      const nDust = want > 1 ? 10 : 22, nGlow = want > 1 ? 8 : 18;
+      for (let k = 0; k < nDust; k++) {
+        const a = Math.random() * Math.PI * 2;
+        this.destruction.spawnDust(pt.x + Math.cos(a) * rand(0.5, 3), rand(0.3, 2.5), pt.z + Math.sin(a) * rand(0.5, 3), {
+          color: 0x2b2333, life: rand(0.8, 1.8), size0: 1.4, size1: rand(4, 7), alpha: 0.62,
+          vx: Math.cos(a) * rand(1, 4), vy: rand(0.5, 2.2), vz: Math.sin(a) * rand(1, 4)
+        });
+      }
+      for (let k = 0; k < nGlow; k++) {
+        const a = Math.random() * Math.PI * 2;
+        this.destruction.spawnGlow(pt.x + Math.cos(a) * rand(0.3, 2), rand(0.3, 3), pt.z + Math.sin(a) * rand(0.3, 2), {
+          color: type.color, vx: Math.cos(a) * rand(1, 4), vy: rand(1, 6), vz: Math.sin(a) * rand(1, 4),
+          life: rand(0.4, 1.0), size0: rand(0.4, 1.0), size1: 0.04, alpha: 0.95, drag: 1.5, gravity: 1
+        });
+      }
     }
     if (this.audio) this.audio.portal();
     this.player.addShake(0.3);
     this._emitChange();
-    return boss;
+    return want === 1 ? made[0] : made;
   }
 
   removeBoss(boss, silent = false) {

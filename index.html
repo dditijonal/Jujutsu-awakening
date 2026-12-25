@@ -8,7 +8,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="JUJUTSU" />
   <meta name="theme-color" content="#070912" />
-  <meta name="description" content="JUJUTSU: AWAKENING v2 — 1인칭 주술 샌드박스. 고죠 사토루와 료멘 스쿠나가 되어 도시를 무너뜨리는 무료 웹 게임." />
+  <meta name="description" content="JUJUTSU: AWAKENING v3 — 실사풍 1인칭 주술 샌드박스. 육안의 고죠 사토루와 문신의 료멘 스쿠나가 되어 도시를 무너뜨리는 무료 웹 게임." />
   <title>JUJUTSU: AWAKENING</title>
   <!-- 후처리(EffectComposer/UnrealBloomPass/OutputPass) CDN 모듈이 'three' 를 해석할 수 있게 import map 제공 (미지원 브라우저는 렌더러가 자동 폴백) -->
   <script type="importmap">
@@ -31,6 +31,7 @@
 
   <!-- 영역전개 화면 효과 (색반전 / 핏빛) -->
   <div id="fx-overlay" aria-hidden="true"></div>
+  <div id="six-eyes-flash" aria-hidden="true"></div>
   <div id="vignette" aria-hidden="true"></div>
 
   <!-- ───────── 부팅 화면 ───────── -->
@@ -95,6 +96,22 @@
       <div id="cam-label">손을 카메라에 보여주세요</div>
     </div>
   </div>
+
+  <!-- ───────── v3: 주령 소환 마릿수 선택 템플릿 (소환 모달에 끼워 넣음) ───────── -->
+  <template id="boss-count-tpl">
+    <div class="m-row count-row">
+      <div>
+        <div class="m-label">소환 마릿수</div>
+        <div class="m-sub">바라보는 지점을 중심으로 원형·부채꼴 대형으로 간격을 벌려 한 번에 소환합니다 (최대 36마리 동시)</div>
+      </div>
+      <div class="seg boss-count-seg">
+        <button type="button" data-action="boss-count" data-boss-count="1">1</button>
+        <button type="button" data-action="boss-count" data-boss-count="3">3</button>
+        <button type="button" data-action="boss-count" data-boss-count="5">5</button>
+        <button type="button" data-action="boss-count" data-boss-count="10">10</button>
+      </div>
+    </div>
+  </template>
 
   <!-- ───────── 모달 (캐릭터 변경 · 주령 소환 · 설정) ───────── -->
   <div id="modal-root" class="modal hidden">

@@ -261,6 +261,24 @@ const STYLE_COLORS = {
   residential: [0xd9caab, 0xbbab8a, 0x9d8e71, 0xe6d8ba]
 };
 
+/* v3 실사풍 파편: 불규칙 다면체(정점을 무작위로 흔든 Dodecahedron / Tetrahedron) */
+function jitterGeometry(geo, amount = 0.24, seed = 1) {
+  const pos = geo.attributes.position;
+  let st = seed * 16807 % 2147483647;
+  const rnd = () => { st = (st * 16807) % 2147483647; return (st / 2147483647) * 2 - 1; };
+  const map = new Map();
+  for (let i = 0; i < pos.count; i++) {
+    const key = `${pos.getX(i).toFixed(3)}:${pos.getY(i).toFixed(3)}:${pos.getZ(i).toFixed(3)}`;
+    let off = map.get(key);
+    if (!off) { off = [rnd() * amount, rnd() * amount, rnd() * amount]; map.set(key, off); }
+    const kx = 1 + off[0] * 0.55, ky = 1 + off[1] * 0.55, kz = 1 + off[2] * 0.55;
+    pos.setXYZ(i, pos.getX(i) * kx + off[0] * 0.18, pos.getY(i) * ky + off[1] * 0.18, pos.getZ(i) * kz + off[2] * 0.18);
+  }
+  pos.needsUpdate = true;
+  geo.computeVertexNormals();
+  return geo;
+}
+
 /* ================================================================== */
 /*  DestructionSystem                                                   */
 /* ================================================================== */
@@ -288,24 +306,41 @@ export class DestructionSystem {
   }
 
   _initDebris() {
-    const geo = new THREE.BoxGeometry(1, 1, 1);
-    const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9, metalness: 0.05 });
-    this.debrisMesh = new THREE.InstancedMesh(geo, mat, this.maxDebris);
-    this.debrisMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    this.debrisMesh.castShadow = true;
-    this.debrisMesh.receiveShadow = true;
-    this.debrisMesh.frustumCulled = false;
-    this.debrisMesh.name = 'debris';
-    // 초기에는 모두 안 보이게
-    _m.makeScale(0, 0, 0);
-    for (let i = 0; i < this.maxDebris; i++) this.debrisMesh.setMatrixAt(i, _m);
-    this.debrisMesh.instanceMatrix.needsUpdate = true;
-    this.scene.add(this.debrisMesh);
+    // v3: 단일 큐브 대신 3종 풀 — ① 불규칙 다면체 바위·콘크리트(Dodecahedron) ② 각진 파편(Tetrahedron) ③ 얇은 유리판 파편(Box 얇게)
+    const rockCap = Math.max(48, Math.round(this.maxDebris * 0.5));
+    const shardCap = Math.max(28, Math.round(this.maxDebris * 0.3));
+    const glassCap = Math.max(18, Math.round(this.maxDebris * 0.2));
+    const mkPool = (name, cap, geo, mat) => {
+      const mesh = new THREE.InstancedMesh(geo, mat, cap);
+      mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      mesh.frustumCulled = false;
+      mesh.name = 'debris-' + name;
+      _m.makeScale(0, 0, 0);
+      for (let i = 0; i < cap; i++) mesh.setMatrixAt(i, _m);
+      mesh.instanceMatrix.needsUpdate = true;
+      this.scene.add(mesh);
+      return { mesh, cap, cursor: 0, dirty: false, had: false };
+    };
+    const rockMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.92, metalness: 0.04 });
+    const shardMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.82, metalness: 0.08 });
+    const glassMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff, roughness: 0.05, metalness: 0.6, envMapIntensity: 1.6,
+      transparent: true, opacity: 0.62, side: THREE.DoubleSide
+    });
+    this.debrisPools = {
+      rock: mkPool('rock', rockCap, jitterGeometry(new THREE.DodecahedronGeometry(0.5, 0), 0.28, 7), rockMat),
+      shard: mkPool('shard', shardCap, jitterGeometry(new THREE.TetrahedronGeometry(0.62, 0), 0.3, 13), shardMat),
+      glass: mkPool('glassShard', glassCap, new THREE.BoxGeometry(1, 1, 0.07), glassMat)
+    };
+    this.debrisMeshes = [this.debrisPools.rock.mesh, this.debrisPools.shard.mesh, this.debrisPools.glass.mesh];
+    this.debrisMesh = this.debrisPools.rock.mesh; // v2 호환 별칭
 
     this.debris = [];
     for (let i = 0; i < this.maxDebris; i++) {
       this.debris.push({
-        active: false,
+        active: false, pool: null, slot: -1,
         x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0,
         rx: 0, ry: 0, rz: 0, wx: 1, wy: 1, wz: 1,
         sx: 1, sy: 1, sz: 1,
@@ -314,6 +349,7 @@ export class DestructionSystem {
     }
     this.debrisCursor = 0;
     this._activeDebris = 0;
+    this._hadDebris = false;
   }
 
   _initRings() {
@@ -419,12 +455,17 @@ export class DestructionSystem {
   crater(pos, radius = 4) { this._decal(this.craterPool, pos, radius); }
   scorch(pos, radius = 6) { this._decal(this.scorchPool, pos, radius); }
 
-  /** 파편 하나 스폰 (링 버퍼 — 오래된 것부터 덮어씀) */
+  /** 파편 하나 스폰 (링 버퍼 — 오래된 것부터 덮어씀). kind: 'rock'|'shard'|'glass' */
   spawnDebris(x, y, z, opts = {}) {
     const d = this.debris[this.debrisCursor];
     this.debrisCursor = (this.debrisCursor + 1) % this.maxDebris;
     const size = opts.size ?? rand(0.35, 1.0);
+    const kind = (opts.kind && this.debrisPools && this.debrisPools[opts.kind]) ? opts.kind : 'rock';
+    const pool = this.debrisPools[kind];
+    const slot = pool.cursor;
+    pool.cursor = (pool.cursor + 1) % pool.cap;
     d.active = true; d.resting = false;
+    d.pool = pool; d.slot = slot; d.kind = kind;
     d.x = x; d.y = y; d.z = z;
     d.vx = opts.vx ?? rand(-4, 4);
     d.vy = opts.vy ?? rand(2, 9);
@@ -432,7 +473,14 @@ export class DestructionSystem {
     d.rx = Math.random() * 6; d.ry = Math.random() * 6; d.rz = Math.random() * 6;
     const spin = opts.spin ?? 3;
     d.wx = rand(-spin, spin); d.wy = rand(-spin, spin); d.wz = rand(-spin, spin);
-    d.sx = size * rand(0.7, 1.3); d.sy = size * rand(0.5, 1.1); d.sz = size * rand(0.7, 1.3);
+    if (kind === 'glass') {
+      // 얇은 유리판 파편: 납작하고 폭이 넓게
+      d.sx = size * rand(0.9, 1.7); d.sy = size * rand(0.8, 1.5); d.sz = 1;
+    } else if (kind === 'shard') {
+      d.sx = size * rand(0.6, 1.1); d.sy = size * rand(0.7, 1.3); d.sz = size * rand(0.6, 1.1);
+    } else {
+      d.sx = size * rand(0.7, 1.25); d.sy = size * rand(0.55, 1.05); d.sz = size * rand(0.7, 1.25);
+    }
     d.maxLife = opts.life ?? rand(4.5, 8);
     d.life = 0;
     d.floor = y < -1 ? -4.3 : 0;
@@ -519,13 +567,30 @@ export class DestructionSystem {
         vy = Math.abs(dy) * sp * 0.7 + rand(2, force * 0.5) + (opts.dir ? opts.dir.y * force * 0.3 : 0);
         vz = dz * sp + rand(-3, 3) + (opts.dir ? opts.dir.z * force * 0.4 : 0);
       }
+      const kindRoll = Math.random();
+      const kind = cell.style === 'glass'
+        ? (kindRoll < 0.6 ? 'glass' : 'rock')
+        : (kindRoll < 0.38 ? 'shard' : 'rock');
       this.spawnDebris(px, py, pz, {
         vx, vy, vz,
+        kind,
         size: rand(0.35, 1.15) * (opts.debrisSize ?? 1),
-        color: colorList[Math.floor(Math.random() * colorList.length)],
+        color: kind === 'glass' ? 0xbfe6ff : colorList[Math.floor(Math.random() * colorList.length)],
         spin: 4.5,
         life: rand(4, 8)
       });
+    }
+    // 스파크 (파편과 섞어 짧고 밝은 불꽃)
+    const ns = clamp(Math.round(rand(1, 3) * debrisFactor), 0, 4);
+    for (let i = 0; i < ns; i++) {
+      const a = Math.random() * Math.PI * 2;
+      this.spawnGlow(
+        cell.x + rand(-1.8, 1.8), cell.y + rand(-1.2, 1.2), cell.z + rand(-1.8, 1.8),
+        {
+          color: i % 2 ? 0xffe2a8 : 0xffb14a, vx: Math.cos(a) * rand(4, 12), vy: rand(1, 7), vz: Math.sin(a) * rand(4, 12),
+          life: rand(0.22, 0.5), size0: rand(0.25, 0.55), size1: 0.02, alpha: 0.95, drag: 1.6, gravity: 6
+        }
+      );
     }
 
     // 먼지
@@ -725,25 +790,30 @@ export class DestructionSystem {
   /* ------------------------- 업데이트 ------------------------- */
   _updateDebris(dt) {
     const arr = this.debris;
-    const mesh = this.debrisMesh;
+    const pools = this.debrisPools;
     const gravity = -26;
+    // 풀별 갱신 플래그 초기화
+    for (const k of Object.keys(pools)) { pools[k].dirty = false; }
     let anyActive = false;
     for (let i = 0; i < this.maxDebris; i++) {
       const d = arr[i];
       if (!d.active) continue;
       anyActive = true;
+      const pool = d.pool;
+      const mesh = pool.mesh;
+      pool.dirty = true;
       d.life += dt;
       if (d.life >= d.maxLife) {
         d.active = false;
         _m.makeScale(0, 0, 0);
-        mesh.setMatrixAt(i, _m);
+        mesh.setMatrixAt(d.slot, _m);
         continue;
       }
       if (!d.resting) {
         d.vy += gravity * dt;
         d.x += d.vx * dt; d.y += d.vy * dt; d.z += d.vz * dt;
         d.rx += d.wx * dt; d.ry += d.wy * dt; d.rz += d.wz * dt;
-        const half = Math.min(d.sx, d.sy, d.sz) * 0.5;
+        const half = Math.min(d.sx, d.sy, d.sz) * 0.4;
         if (d.y - half < d.floor) {
           d.y = d.floor + half;
           if (Math.abs(d.vy) > 2.2 && d.bounce < 2) {
@@ -754,7 +824,7 @@ export class DestructionSystem {
           } else {
             d.resting = true;
             d.vy = 0; d.vx = 0; d.vz = 0; d.wx = 0; d.wy = 0; d.wz = 0;
-            d.ry = Math.round(d.ry / 0.25) * 0.25; // 대충 눕힘
+            d.ry = Math.round(d.ry / 0.25) * 0.25;
           }
         }
       }
@@ -763,14 +833,18 @@ export class DestructionSystem {
       _p.set(d.x, d.y, d.z);
       _e.set(d.rx, d.ry, d.rz);
       _q.setFromEuler(_e);
-      _s.set(d.sx * shrink, d.sy * shrink, d.sz * shrink);
+      _s.set(d.sx * shrink, d.sy * shrink, (d.kind === 'glass' ? d.sx : d.sz) * shrink);
       _m.compose(_p, _q, _s);
-      mesh.setMatrixAt(i, _m);
-      if (d.color) mesh.setColorAt(i, d.color);
+      mesh.setMatrixAt(d.slot, _m);
+      if (d.color) mesh.setColorAt(d.slot, d.color);
     }
-    if (anyActive || this._hadDebris) {
-      mesh.instanceMatrix.needsUpdate = true;
-      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    for (const k of Object.keys(pools)) {
+      const pool = pools[k];
+      if (pool.dirty || pool.had) {
+        pool.mesh.instanceMatrix.needsUpdate = true;
+        if (pool.mesh.instanceColor) pool.mesh.instanceColor.needsUpdate = true;
+      }
+      pool.had = pool.dirty;
     }
     this._hadDebris = anyActive;
   }
@@ -820,10 +894,14 @@ export class DestructionSystem {
   }
 
   reset() {
-    for (const d of this.debris) d.active = false;
+    for (const d of this.debris) { d.active = false; d.pool = null; d.slot = -1; }
     _m.makeScale(0, 0, 0);
-    for (let i = 0; i < this.maxDebris; i++) this.debrisMesh.setMatrixAt(i, _m);
-    this.debrisMesh.instanceMatrix.needsUpdate = true;
+    for (const k of Object.keys(this.debrisPools)) {
+      const pool = this.debrisPools[k];
+      for (let i = 0; i < pool.cap; i++) pool.mesh.setMatrixAt(i, _m);
+      pool.mesh.instanceMatrix.needsUpdate = true;
+      pool.cursor = 0; pool.had = true; pool.dirty = false;
+    }
     this._hadDebris = true;
     for (const r of this.rings) { r.active = false; r.mesh.visible = false; }
     for (const f of this.flashes) { f.active = false; f.mesh.visible = false; }
