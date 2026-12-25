@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, minimum-scale=1, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="JUJUTSU" />
+  <meta name="theme-color" content="#070912" />
+  <meta name="description" content="JUJUTSU: AWAKENING — 1인칭 주술 샌드박스. 고죠 사토루와 료멘 스쿠나가 되어 도시를 무너뜨리는 무료 웹 게임." />
+  <title>JUJUTSU: AWAKENING</title>
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" type="image/png" href="./icons/icon-192.png" />
+  <link rel="apple-touch-icon" href="./icons/icon-192.png" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+<div id="app">
+  <!-- 3D 캔버스 -->
+  <canvas id="game-canvas"></canvas>
+
+  <!-- 영역전개 화면 효과 (색반전 / 핏빛) -->
+  <div id="fx-overlay" aria-hidden="true"></div>
+  <div id="vignette" aria-hidden="true"></div>
+
+  <!-- ───────── 부팅 화면 ───────── -->
+  <section id="screen-boot" class="screen screen-center">
+    <div class="boot-glyph">呪</div>
+    <h1 class="logo-title">JUJUTSU<span>:</span> AWAKENING</h1>
+    <div class="boot-bar"><div id="boot-fill"></div></div>
+    <p id="boot-status">불러오는 중...</p>
+    <button id="boot-start" class="btn btn-primary ui-block hidden">시작하기</button>
+  </section>
+
+  <!-- ───────── 시작 화면 ───────── -->
+  <section id="screen-start" class="screen screen-center hidden">
+    <div class="start-glyph">呪</div>
+    <h1 class="logo-title">JUJUTSU<span>:</span> AWAKENING</h1>
+    <p class="start-sub">1인칭 주술 샌드박스 · 도시를 무너뜨려라</p>
+    <div class="start-buttons">
+      <button id="btn-goto-select" class="btn btn-primary ui-block">수술사 선택</button>
+      <button id="btn-start-settings" class="btn btn-ghost ui-block">설정</button>
+    </div>
+    <p class="start-hint">iPad Safari(HTTPS) 권장 · 무료 오픈소스 · 전면 카메라 손 인식 지원</p>
+  </section>
+
+  <!-- ───────── 캐릭터 선택 화면 ───────── -->
+  <section id="screen-select" class="screen hidden">
+    <header class="select-head">
+      <button id="btn-select-back" class="btn btn-ghost ui-block">‹ 뒤로</button>
+      <h2>수술사 선택</h2>
+    </header>
+    <div id="character-cards" class="character-cards"></div>
+  </section>
+
+  <!-- ───────── 플레이 HUD (최소 UI) ───────── -->
+  <div id="hud" class="hidden">
+    <div id="crosshair" aria-hidden="true"></div>
+
+    <div id="top-actions">
+      <button id="btn-menu-char" class="chip ui-block">캐릭터</button>
+      <button id="btn-menu-boss" class="chip ui-block">주령</button>
+      <button id="btn-camera" class="chip ui-block">카메라</button>
+      <button id="btn-menu-settings" class="chip ui-block">설정</button>
+    </div>
+
+    <div id="joystick" class="hidden"><div id="joystick-knob"></div></div>
+
+    <div id="move-actions">
+      <button id="btn-jump" class="round ui-block">점프</button>
+      <button id="btn-fly" class="round ui-block">비행</button>
+      <div id="fly-vert" class="hidden">
+        <button id="btn-up" class="round ui-block" aria-label="상승">▲</button>
+        <button id="btn-down" class="round ui-block" aria-label="하강">▼</button>
+      </div>
+    </div>
+
+    <div id="gesture-pad"></div>
+
+    <div id="technique-flash" aria-live="polite"></div>
+    <div id="gesture-toast" class="hidden"></div>
+
+    <div id="cam-preview" class="hidden">
+      <canvas id="cam-canvas" width="180" height="135"></canvas>
+      <div id="cam-label">손을 카메라에 보여주세요</div>
+    </div>
+  </div>
+
+  <!-- ───────── 모달 (캐릭터 변경 · 주령 소환 · 설정) ───────── -->
+  <div id="modal-root" class="modal hidden">
+    <div class="modal-card ui-block" id="modal-card" role="dialog" aria-modal="true"></div>
+  </div>
+</div>
+
+<!-- 카메라 입력용 숨은 비디오 -->
+<video id="cam-video" playsinline muted autoplay></video>
+
+<noscript>이 게임은 JavaScript가 필요합니다.</noscript>
+<script type="module" src="./js/main.js"></script>
+</body>
+</html>

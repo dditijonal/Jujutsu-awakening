@@ -1,0 +1,27 @@
+{
+  "name": "JUJUTSU: AWAKENING",
+  "short_name": "JUJUTSU",
+  "description": "1인칭 주술 샌드박스 — 고죠 사토루와 료멘 스쿠나가 되어 도시를 무너뜨리는 무료 웹 게임",
+  "lang": "ko",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "fullscreen",
+  "orientation": "any",
+  "background_color": "#05060c",
+  "theme_color": "#070912",
+  "categories": ["games", "entertainment"],
+  "icons": [
+    {
+      "src": "./icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
