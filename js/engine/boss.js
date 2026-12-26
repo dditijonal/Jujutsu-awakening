@@ -10,9 +10,18 @@
  * · v3.0.0: 주령 소환 시 마릿수(1·3·5·10)를 골라 바라보는 지점 기준 원형/부채꼴 대형으로
  *   간격을 벌려 한 번에 소환합니다. (boss.spawn(typeId, origin, dir, count)) · 최대 동시 36마리.
  *   보스 모델도 BoxGeometry 없이 Lathe/Sphere/Torus/Cone/Capsule/Tube 유기적 곡면으로 재구성했습니다.
+ * · v4.0.0: 주령 가시성 보장 — 몸체 메시가 투명/소실되지 않도록 고대비 밝은 백골·진홍·보라 피부 +
+ *   발광 눈/뿔/코어 + 머티리얼 side: FrontSide + visible: true + frustumCulled: false + y >= 0.
+ *   소환·이동 모두 플레이어와 최소 BOSS_MIN_DIST(6.5m) 이상 유지하며, 시작 시 정면 10~20m
+ *   시야 중앙에 바로 보이도록 배치합니다.
  */
 import * as THREE from '../vendor/three.js';
 import { createBossCombatState, applyBossHit } from './combat.js';
+
+/** v4 — 주령이 플레이어 카메라 바로 밑·뒤로 파고들지 않도록 유지하는 최소 거리(m) */
+export const BOSS_MIN_DIST = 6.5;
+/** v4 — 소환 시 시야 중앙 정면 거리 범위(m) */
+export const BOSS_SPAWN_RANGE = { min: 10, max: 20 };
 
 function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
 function rand(a, b) { return a + Math.random() * (b - a); }
@@ -89,10 +98,17 @@ function makePartBuilder(parts) {
     m.position.set(x, y, z);
     m.rotation.set(rx, ry, rz);
     m.castShadow = true;
+    m.visible = true;
+    m.frustumCulled = false; // v4 — 카메라 컥링으로 몸체가 통째로 사라지지 않게
     parent.add(m);
     parts.push({ mesh: m, bx: x, by: y, bz: z, brx: rx, bry: ry, brz: rz, sx: 0, sy: 0, sz: 0, srx: 0, sry: 0, srz: 0 });
     return m;
   };
+}
+
+/** v4 — 주령 머티리얼 공통: 항상 앞면 렌더 + 고대비(밝은) 기본값 */
+function makeBossMat(o) {
+  return new THREE.MeshStandardMaterial({ side: THREE.FrontSide, ...o });
 }
 
 /* ------------------------------------------------------------------ */
@@ -123,14 +139,16 @@ function buildCursed() {
   const group = new THREE.Group();
   const parts = [];
   const add = makePartBuilder(parts);
-  const M = (o) => new THREE.MeshStandardMaterial(o);
-  const flesh = M({ color: 0x1c1026, roughness: 0.62, metalness: 0.12, emissive: 0x1b0630, emissiveIntensity: 0.55 });
-  const fleshLight = M({ color: 0x2c1a3c, roughness: 0.58, metalness: 0.08 });
+  const M = (o) => makeBossMat(o);
+  // v4 — 고대비 밝은 보라·진홍·백골 피부 (어두워서 카메라에 안 보이는 문제 수정)
+  const flesh = M({ color: 0x6a2a94, roughness: 0.58, metalness: 0.1, emissive: 0x2a0a48, emissiveIntensity: 0.75 });
+  const fleshLight = M({ color: 0xa842d0, roughness: 0.52, metalness: 0.08, emissive: 0x3a1060, emissiveIntensity: 0.5 });
+  const crimson = M({ color: 0xc21a2c, roughness: 0.5, metalness: 0.15, emissive: 0x4a0810, emissiveIntensity: 0.7 });
   const glow = M({ color: 0xff58e0, emissive: 0xd12cff, emissiveIntensity: 2.6, roughness: 0.4 });
   const eyeGlow = M({ color: 0xffe6ff, emissive: 0xff3cf0, emissiveIntensity: 3.2, roughness: 0.3 });
-  const horn = M({ color: 0xd9cfc2, roughness: 0.78, metalness: 0.08 });
-  const tooth = M({ color: 0xe8dfcf, roughness: 0.55 });
-  const rib = M({ color: 0x8a7590, roughness: 0.6, metalness: 0.15 });
+  const horn = M({ color: 0xf4ecdc, roughness: 0.72, metalness: 0.08 });
+  const tooth = M({ color: 0xf6efe0, roughness: 0.5 });
+  const rib = M({ color: 0xe9dcc4, roughness: 0.55, metalness: 0.12 });
 
   const body = new THREE.Group();
   group.add(body);
@@ -155,9 +173,10 @@ function buildCursed() {
   add(body, new THREE.ConeGeometry(0.26, 1.3, 8), horn, -0.8, 4.05, -0.9, -0.55, 0, 0.25);
   add(body, new THREE.ConeGeometry(0.26, 1.3, 8), horn, 0.8, 4.05, -0.9, -0.55, 0, -0.25);
 
-  // ---- 발광 아가리(가슴 중앙의 저주 구체) ----
+  // ---- 발광 아가리(가슴 중앙의 저주 구체) + 진홍 코어 ----
   add(body, new THREE.SphereGeometry(0.52, 14, 12), glow, 0, 3.02, 0.95).scale.set(1.0, 0.86, 0.5);
   add(body, new THREE.TorusGeometry(0.56, 0.1, 8, 20), fleshLight, 0, 3.02, 0.9);
+  add(body, new THREE.SphereGeometry(0.36, 12, 10), crimson, 0, 2.15, 0.92).scale.set(1.0, 1.2, 0.55);
 
   // ---- 등쪽 촉수 2쌍 (곡선 Tube) ----
   add(body, tubeAlong([[0.65, 3.6, -0.7], [1.25, 3.2, -1.25], [1.55, 2.2, -1.5], [1.35, 1.15, -1.35]], 0.2, 6, 12), fleshLight, 0, 0, 0);
@@ -233,13 +252,14 @@ function buildMahoraga() {
   const group = new THREE.Group();
   const parts = [];
   const add = makePartBuilder(parts);
-  const M = (o) => new THREE.MeshStandardMaterial(o);
-  const white = M({ color: 0xe8e3d8, roughness: 0.58, metalness: 0.06 });
-  const grey = M({ color: 0xb8b3a8, roughness: 0.62, metalness: 0.1 });
-  const dark = M({ color: 0x2b2c31, roughness: 0.48, metalness: 0.38 });
-  const blade = M({ color: 0xd2d9e2, roughness: 0.18, metalness: 0.95 });
+  const M = (o) => makeBossMat(o);
+  const white = M({ color: 0xf2ede2, roughness: 0.55, metalness: 0.06, emissive: 0x2a2824, emissiveIntensity: 0.35 });
+  const grey = M({ color: 0xc9c4b8, roughness: 0.6, metalness: 0.1 });
+  const dark = M({ color: 0x34363c, roughness: 0.48, metalness: 0.38 });
+  const blade = M({ color: 0xdde4ee, roughness: 0.18, metalness: 0.95 });
   const eye = M({ color: 0xbff4ff, emissive: 0x63d8ff, emissiveIntensity: 2.6, roughness: 0.3 });
-  const gold = M({ color: 0xc9a45c, roughness: 0.42, metalness: 0.75 });
+  const gold = M({ color: 0xd9b46a, roughness: 0.42, metalness: 0.75 });
+  const crimson = M({ color: 0xc21a2c, roughness: 0.5, metalness: 0.12, emissive: 0x4a0810, emissiveIntensity: 0.7 });
 
   const body = new THREE.Group();
   group.add(body);
@@ -260,9 +280,10 @@ function buildMahoraga() {
   add(body, latheBody([[0.42, 2.25], [0.72, 2.5], [0.85, 2.95], [1.12, 3.5], [1.22, 4.1], [1.08, 4.6], [0.72, 4.95], [0.36, 5.1]], 18), white, 0, 0, 0).scale.set(1.0, 1.0, 0.72);
   add(body, new THREE.SphereGeometry(0.72, 12, 10), grey, -0.5, 3.9, 0.5).scale.set(1.0, 0.8, 0.55);
   add(body, new THREE.SphereGeometry(0.72, 12, 10), grey, 0.5, 3.9, 0.5).scale.set(1.0, 0.8, 0.55);
-  // 가슴 금장 십자 무늬 (얇은 튜브)
+  // 가슴 금장 십자 무늬 (얇은 튜브) + 진홍 코어
   add(body, new THREE.CylinderGeometry(0.05, 0.05, 1.5, 6), gold, 0, 3.8, 0.78);
   add(body, new THREE.CylinderGeometry(0.05, 0.05, 1.15, 6), gold, 0, 4.05, 0.78, 0, 0, Math.PI / 2);
+  add(body, new THREE.SphereGeometry(0.3, 12, 10), crimson, 0, 3.5, 0.82).scale.set(1, 1, 0.6);
   // 갈비뼈
   for (let i = 0; i < 3; i++) {
     add(body, new THREE.TorusGeometry(0.9 - i * 0.07, 0.055, 6, 16, Math.PI * 1.1), grey, 0, 3.1 + i * 0.26, 0.2, Math.PI / 2, 0, -Math.PI * 0.05).scale.set(1, 1, 0.7);
@@ -332,14 +353,16 @@ function buildPhantom() {
   const group = new THREE.Group();
   const parts = [];
   const add = makePartBuilder(parts);
-  const M = (o) => new THREE.MeshStandardMaterial(o);
-  const jacket = M({ color: 0x0d1424, roughness: 0.72, metalness: 0.06 });
-  const jacket2 = M({ color: 0x18233a, roughness: 0.66, metalness: 0.06 });
-  const pants = M({ color: 0x0b0f18, roughness: 0.8, metalness: 0.03 });
-  const skin = M({ color: 0xf1d1bd, roughness: 0.56, metalness: 0.02 });
-  const hair = M({ color: 0xf2f5f8, roughness: 0.5, metalness: 0.06, emissive: 0x6fa8cc, emissiveIntensity: 0.3 });
-  const blind = M({ color: 0x142433, roughness: 0.4, metalness: 0.3, emissive: 0x39b9ff, emissiveIntensity: 1.8 });
-  const cyan = M({ color: 0x4cc9ff, emissive: 0x2b9bd6, emissiveIntensity: 1.1, roughness: 0.45 });
+  const M = (o) => makeBossMat(o);
+  // v4 — 밤에도 또렷이 보이게 어두운 재짝을 밝은 남색으로 상향
+  const jacket = M({ color: 0x1e3158, roughness: 0.68, metalness: 0.06, emissive: 0x0a1630, emissiveIntensity: 0.5 });
+  const jacket2 = M({ color: 0x2c4a82, roughness: 0.62, metalness: 0.06, emissive: 0x102040, emissiveIntensity: 0.4 });
+  const pants = M({ color: 0x16223c, roughness: 0.78, metalness: 0.03 });
+  const skin = M({ color: 0xf6dcc8, roughness: 0.52, metalness: 0.02 });
+  const hair = M({ color: 0xf7fbff, roughness: 0.45, metalness: 0.06, emissive: 0x8fc4e8, emissiveIntensity: 0.5 });
+  const blind = M({ color: 0x1c3a55, roughness: 0.4, metalness: 0.3, emissive: 0x39b9ff, emissiveIntensity: 2.0 });
+  const eyeGlow = M({ color: 0xe6faff, emissive: 0x6fe0ff, emissiveIntensity: 2.8, roughness: 0.3 });
+  const cyan = M({ color: 0x5ad0ff, emissive: 0x2b9bd6, emissiveIntensity: 1.3, roughness: 0.45 });
   const orbMat = new THREE.MeshBasicMaterial({ color: 0x63d2ff, transparent: true, opacity: 0.92, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
   const orbRed = new THREE.MeshBasicMaterial({ color: 0xff5a64, transparent: true, opacity: 0.92, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
 
@@ -371,6 +394,9 @@ function buildPhantom() {
   body.add(head);
   add(head, new THREE.SphereGeometry(0.34, 16, 12), skin, 0, 0, 0);
   add(head, new THREE.TorusGeometry(0.35, 0.09, 8, 20), blind, 0, 0.04, 0, Math.PI / 2, 0, 0).scale.set(1.0, 1.0, 0.98);
+  // v4 — 눈가리개 위로 번지는 발광 육안 (밤에도 또렷한 고대비 포인트)
+  add(head, new THREE.SphereGeometry(0.075, 10, 8), eyeGlow, -0.14, 0.05, 0.33);
+  add(head, new THREE.SphereGeometry(0.075, 10, 8), eyeGlow, 0.14, 0.05, 0.33);
   add(head, new THREE.SphereGeometry(0.4, 14, 10), hair, 0, 0.18, -0.06).scale.set(1.06, 0.86, 1.06);
   add(head, new THREE.ConeGeometry(0.14, 0.44, 6), hair, -0.2, 0.42, 0.18, 0.25, 0, 0.35);
   add(head, new THREE.ConeGeometry(0.15, 0.5, 6), hair, 0.02, 0.48, 0.2, 0.3, 0, 0);
@@ -410,7 +436,7 @@ export class Boss {
     this.manager = manager;
     this.alive = true;
     this.group = new THREE.Group();
-    this.group.position.set(x, 0, z);
+    this.group.position.set(x, 0, z); // v4 — 항상 지면 위(y = 0), 카메라 밑/뒤로 파고들지 않음
 
     const built = BUILDERS[typeId]();
     this.body = built.body;
@@ -424,6 +450,17 @@ export class Boss {
     if (built.group !== built.body && built.group.parent === null) {
       while (built.group.children.length) built.body.add(built.group.children[0]);
     }
+    // v4 — 모든 몸체 메시는 항상 보이고 frustumCulled=false, 머티리얼 FrontSide 로 고정
+    this.group.traverse((o) => {
+      if (o.isMesh) {
+        o.visible = true;
+        o.frustumCulled = false;
+        if (o.material) {
+          if (Array.isArray(o.material)) o.material.forEach((m) => { m.side = THREE.FrontSide; m.visible = true; });
+          else { o.material.side = THREE.FrontSide; o.material.visible = true; }
+        }
+      }
+    });
     manager.scene.add(this.group);
 
     this.radius = this.type.radius;
@@ -582,6 +619,8 @@ export class Boss {
   update(dt, playerPos, player) {
     if (!this.alive && !this.dying) return;
     this.t += dt;
+    // v4 — 주령은 항상 지면 위(y >= 0)에 존재
+    if (this.group.position.y < 0) this.group.position.y = 0;
 
     // 소멸 중 — 흩어져 사라지는 연출만 진행 후 씬에서 제거
     if (this.dying) {
@@ -607,6 +646,17 @@ export class Boss {
     let dz = playerPos.z - gz;
     const dist = Math.hypot(dx, dz) || 0.001;
     const nx = dx / dist, nz = dz / dist;
+
+    // v4 — 플레이어 앞 최소 거리(BOSS_MIN_DIST 6.5m) 유지: 너무 가까우면 뒤로 물러난다
+    if (!this.dying && dist < BOSS_MIN_DIST) {
+      const push = (BOSS_MIN_DIST - dist) + 0.05;
+      const bx = gx - nx * push;
+      const bz = gz - nz * push;
+      if (this.manager.world.isFreeSpot(bx, bz, this.radius * 0.62, 2.2)) {
+        this.group.position.x = clamp(bx, -140, 140);
+        this.group.position.z = clamp(bz, -140, 140);
+      }
+    }
 
     // 넉백 속도 적용
     if (Math.abs(this.vel.x) > 0.01 || Math.abs(this.vel.z) > 0.01) {
@@ -656,10 +706,10 @@ export class Boss {
       if (dist > T.preferredRange + 2) moveDir = 1;
       else if (dist < T.preferredRange - 3.5) moveDir = -1;
     } else {
-      const stopAt = T.meleeRange * 0.72;
+      const stopAt = Math.max(BOSS_MIN_DIST + 0.4, T.meleeRange * 0.72);
       if (dist > stopAt) moveDir = 1;
     }
-    if (dist < this.radius + 1.2) moveDir = Math.min(moveDir, 0);
+    if (dist < BOSS_MIN_DIST) moveDir = -1;
 
     let moved = 0;
     if (moveDir !== 0) {
@@ -909,33 +959,44 @@ export class BossManager {
     return m;
   }
 
-  /** 바라보는 방향의 지면 좌표 계산 */
+  /** 바라보는 방향의 지면 좌표 계산 — v4: 정면 10~20m 시야 중앙, 절대 6.5m 미만 금지 */
   computeSpawnPoint(origin, dir, radius = 2.8) {
-    let t = 15;
+    let dx = dir.x, dz = dir.z;
+    const hl = Math.hypot(dx, dz);
+    if (hl < 1e-4) { dx = 0; dz = -1; } else { dx /= hl; dz /= hl; }
+    // 시선이 땅을 보고 있으면 그 지점(10~20m 로 클램프), 아니면 정면 14m
+    let t0 = 14;
     if (dir.y < -0.04) {
       const tg = (0 - origin.y) / dir.y;
-      if (tg > 4 && tg < 30) t = tg;
+      if (tg > 4 && tg < 40) t0 = clamp(tg, BOSS_SPAWN_RANGE.min, BOSS_SPAWN_RANGE.max);
     }
-    t = clamp(t, 7, 28);
-    for (let i = 0; i < 14; i++) {
-      const k = 1 - i * 0.06;
-      const x = clamp(origin.x + dir.x * t * k, -130, 130);
-      const z = clamp(origin.z + dir.z * t * k, -130, 130);
-      if (this.world.hasGround(x, z) && this.world.isFreeSpot(x, z, radius, 3.5)) {
-        // 다른 보스와 겹치지 않게
-        let tooClose = false;
-        for (const b of this.bosses) {
-          if (!b.alive) continue;
-          if (Math.hypot(b.group.position.x - x, b.group.position.z - z) < b.radius + radius + 1) { tooClose = true; break; }
+    t0 = clamp(t0, BOSS_SPAWN_RANGE.min, BOSS_SPAWN_RANGE.max);
+    // 가까운 순서가 아닌 "의도한 거리 → 양옆으로 조금씩 밀기" 순서로 자유 지점 탐색
+    const tryAngles = [0, 0.18, -0.18, 0.36, -0.36, 0.55, -0.55];
+    const tryDists = [t0, t0 + 2, t0 - 2, t0 + 4, t0 - 4, 12, 10, 18, 20, 8];
+    for (const td of tryDists) {
+      const tt = Math.max(BOSS_MIN_DIST + 0.5, td);
+      for (const ang of tryAngles) {
+        const ca = Math.cos(ang), sa = Math.sin(ang);
+        const rx = dx * ca - dz * sa;
+        const rz = dx * sa + dz * ca;
+        const x = clamp(origin.x + rx * tt, -130, 130);
+        const z = clamp(origin.z + rz * tt, -130, 130);
+        if (Math.hypot(x - origin.x, z - origin.z) < BOSS_MIN_DIST) continue;
+        if (this.world.hasGround(x, z) && this.world.isFreeSpot(x, z, radius, 3.5)) {
+          let tooClose = false;
+          for (const b of this.bosses) {
+            if (!b.alive) continue;
+            if (Math.hypot(b.group.position.x - x, b.group.position.z - z) < b.radius + radius + 1) { tooClose = true; break; }
+          }
+          if (!tooClose) return { x, z };
         }
-        if (!tooClose) return { x, z };
       }
     }
-    // 최후 폴백: 플레이어 옆
-    let fx = origin.x + dir.x * 5;
-    let fz = origin.z + dir.z * 5;
-    if (!this.world.hasGround(fx, fz)) { fx = origin.x; fz = origin.z + 4; }
-    return { x: clamp(fx, -130, 130), z: clamp(fz, -130, 130) };
+    // 최후 폴백: 정면 최소 거리 이상 보장
+    const fx = clamp(origin.x + dx * (BOSS_MIN_DIST + 3.5), -130, 130);
+    const fz = clamp(origin.z + dz * (BOSS_MIN_DIST + 3.5), -130, 130);
+    return { x: fx, z: fz };
   }
 
   /** 소환 위치가 지면·자유 공간이며 다른 보스와 겹치지 않는지 확인하고, 막히면 근처로 밀어 찾음 */
@@ -986,9 +1047,21 @@ export class BossManager {
       // 최대 동시 수 제한 — 넘치면 가장 오래된 보스부터 정리
       while (this.bosses.length >= BOSS_MAX_COUNT) this.removeBoss(this.bosses[0], true);
       const o = offs[i];
-      const tx = base.x + rx * o.fx + fx * o.fz;
-      const tz = base.z + rz * o.fx + fz * o.fz;
+      let tx = base.x + rx * o.fx + fx * o.fz;
+      let tz = base.z + rz * o.fx + fz * o.fz;
+      // v4 — 대형 소환에서도 플레이어 최소 거리(BOSS_MIN_DIST) 이상 유지
+      const odx = tx - origin.x, odz = tz - origin.z;
+      const od = Math.hypot(odx, odz);
+      if (od < BOSS_MIN_DIST + 0.8) {
+        const push = (BOSS_MIN_DIST + 0.8) - od;
+        tx += fx * push; tz += fz * push;
+      }
       const pt = this._findFreeSpotNear(tx, tz, type.radius + 0.4);
+      // _findFreeSpotNear 폴백도 최소 거리 보장
+      if (Math.hypot(pt.x - origin.x, pt.z - origin.z) < BOSS_MIN_DIST) {
+        pt.x = clamp(origin.x + fx * (BOSS_MIN_DIST + 1), -130, 130);
+        pt.z = clamp(origin.z + fz * (BOSS_MIN_DIST + 1), -130, 130);
+      }
       const boss = new Boss(typeId, pt.x, pt.z, this);
       boss.id = ++this._idSeq;
       this.bosses.push(boss);

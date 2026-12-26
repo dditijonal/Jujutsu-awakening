@@ -305,6 +305,7 @@ export class AudioEngine {
       case 'void': return this._void(dur);
       case 'dismantle': this._slashes(3, 0.035, 0.26, false, true); break;
       case 'cleave': this._slashes(6, 0.075, 0.34, true, false); break;
+      case 'space': this._space(); break;
       case 'fuga': this._fuga(); break;
       case 'shrine': return this._shrine(dur);
       case 'boom': this._boom(0, 0.6, {}); break;
@@ -428,6 +429,35 @@ export class AudioEngine {
     this._noise({ dur: 0.4, gain: 0.28, type: 'highpass', f0: 2200, f1: 480, q: 0.6, offset: 0.8, send: 0.4 });
     this._crack(0.8, 0.3, 2400, 1.2, 0.14, 0);
     this._sub(0.8, 0.45, 140, 50, 0.5);
+  }
+
+  /** v4 — 개(開) 활시위 당김 소리 (짧은 수렴 차지) */
+  fugaDraw() {
+    if (!this.ctx || !this.enabled) return;
+    this._noise({ dur: 0.2, gain: 0.14, type: 'bandpass', f0: 260, f1: 1900, q: 3.2, attack: 0.12, send: 0.35 });
+    this._tone({ type: 'sawtooth', f0: 58, f1: 240, dur: 0.2, gain: 0.12, attack: 0.08, send: 0.4, filter: { type: 'lowpass', f0: 300, f1: 1900, q: 2.2 } });
+    this._tone({ type: 'triangle', f0: 520, f1: 88, dur: 0.16, gain: 0.16, offset: 0.2, send: 0.6 });
+    this._sub(0.2, 0.4, 150, 52, 0.4);
+  }
+
+  /** v4 — 개(開) 거대 불기둥 폭발음 (저역 서브 + 화염 포효 + 잔향) */
+  fugaBlast() {
+    if (!this.ctx || !this.enabled) return;
+    this._sub(0, 1.1, 76, 20, 2.4);
+    this._noise({ dur: 2.0, gain: 0.42, type: 'lowpass', f0: 1900, f1: 70, q: 0.7, attack: 0.006, send: 0.55 });
+    this._noise({ dur: 1.4, gain: 0.24, type: 'bandpass', f0: 900, f1: 240, q: 0.8, offset: 0.05, attack: 0.02, send: 0.5 });
+    this._tone({ type: 'sawtooth', f0: 94, f1: 30, dur: 1.8, gain: 0.18, send: 0.4, filter: { type: 'lowpass', f0: 480, f1: 120, q: 1.4 } });
+    this._crack(0, 0.5, 1500, 1.2, 0.2, 0);
+    this._debris(0.2, 0.2, 8, 1.6);
+  }
+
+  /** v4 — 공간참(空) 공간 균열 사운드 (가속 금속 스틸 + 저역 충격) */
+  _space() {
+    this._noise({ dur: 0.34, gain: 0.34, type: 'bandpass', f0: 5200, f1: 520, q: 4.2, attack: 0.002, send: 0.45 });
+    this._tone({ type: 'triangle', f0: 2400, f1: 180, dur: 0.3, gain: 0.2, attack: 0.002, send: 0.6 });
+    this._tone({ type: 'sawtooth', f0: 140, f1: 38, dur: 0.55, gain: 0.16, send: 0.35, filter: { type: 'lowpass', f0: 1600, f1: 120, q: 2.8 } });
+    this._sub(0.02, 0.85, 96, 24, 0.9);
+    this._crack(0.02, 0.5, 3000, 1.3, 0.16, 0);
   }
 
   _slashes(count = 3, spacing = 0.04, gain = 0.26, low = false, airy = false) {

@@ -8,7 +8,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="JUJUTSU" />
   <meta name="theme-color" content="#070912" />
-  <meta name="description" content="JUJUTSU: AWAKENING v3 — 실사풍 1인칭 주술 샌드박스. 육안의 고죠 사토루와 문신의 료멘 스쿠나가 되어 도시를 무너뜨리는 무료 웹 게임." />
+  <meta name="description" content="JUJUTSU: AWAKENING v4 — 실사풍 1인칭 주술 샌드박스. 육안의 고죠 사토루와 문신의 료멘 스쿠나가 되어 도시를 무너뜨리는 무료 웹 게임." />
   <title>JUJUTSU: AWAKENING</title>
   <!-- 후처리(EffectComposer/UnrealBloomPass/OutputPass) CDN 모듈이 'three' 를 해석할 수 있게 import map 제공 (미지원 브라우저는 렌더러가 자동 폴백) -->
   <script type="importmap">
@@ -75,14 +75,16 @@
       <button id="btn-menu-settings" class="chip ui-block">설정</button>
     </div>
 
+    <button id="btn-domain-end" class="chip domain-chip ui-block hidden" aria-label="영역전개 해제">領域 해제</button>
+
     <div id="joystick" class="hidden"><div id="joystick-knob"></div></div>
 
     <div id="move-actions">
       <button id="btn-jump" class="round ui-block">점프</button>
       <button id="btn-fly" class="round ui-block">비행</button>
       <div id="fly-vert" class="hidden">
-        <button id="btn-up" class="round ui-block" aria-label="상승">▲</button>
-        <button id="btn-down" class="round ui-block" aria-label="하강">▼</button>
+        <button id="btn-up" class="round vert-btn ui-block" aria-label="상승">↑ 상승</button>
+        <button id="btn-down" class="round vert-btn ui-block" aria-label="하강">↓ 하강</button>
       </div>
     </div>
 

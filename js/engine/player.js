@@ -7,7 +7,12 @@
  * · 충돌: world(공간 해시 AABB) — 건물 벽·로비·지하 계단·천장
  */
 import * as THREE from '../vendor/three.js';
-import { WORLD_HALF } from './world.js';
+
+/** v4 — 도시 경계 ±65m (3D 자유 비행·도보 공통) */
+export const CITY_HALF = 65;
+export const CITY_BOUNDS = { minX: -CITY_HALF, maxX: CITY_HALF, minZ: -CITY_HALF, maxZ: CITY_HALF };
+/** v4 — 3D 자유 비행 고도 범위(m) */
+export const FLIGHT_LIMITS = { minY: 1.5, maxY: 48 };
 
 const EYE = 1.66;
 const HEIGHT = 1.78;
@@ -40,7 +45,8 @@ const PATTERNS = {
   three:       { curls: [0.04, 0.04, 1.45, 1.45], thumb: 0.05, spread: 0.45 },
   twist:       { curls: [1.30, 0.55, 1.35, 1.40], thumb: 0.55, spread: 0.05 },
   flick:       { curls: [0.04, 0.70, 1.25, 1.35], thumb: 0.38, spread: 0.55 },
-  middle_ring: { curls: [1.45, 0.04, 0.04, 1.45], thumb: 1.0, spread: 0.15 }
+  middle_ring: { curls: [1.45, 0.04, 0.04, 1.45], thumb: 1.0, spread: 0.15 },
+  two:         { curls: [0.04, 0.04, 1.45, 1.45], thumb: 1.0, spread: 0.12 }
 };
 
 /* 포즈: 각 손의 카메라 로컬 위치(pos)와 회전(rot, YXZ 순서), 손가락 패턴
@@ -80,17 +86,32 @@ const POSE_TABLE = {
     L: null,
     R: { pos: [0.22, -0.13, -0.52], rot: [1.02, 0.25, 0.55], pattern: 'point' }
   },
-  /* 스쿠나 ⑦ 팔 — 손바닥을 펴서 손가락 쪽으로 가리키기 */
+  /* 스쿠나 ⑦ 팔 — 주먹 → 4~5손가락 활짝 펼침 */
+  fist_open: {
+    L: null,
+    R: { pos: [0.23, -0.13, -0.54], rot: [1.12, 0.08, 0.02], pattern: 'open' }
+  },
+  /* (v3 호환 별칭) 손바닥 가리키기 */
   palm_point: {
     L: null,
     R: { pos: [0.23, -0.13, -0.54], rot: [1.12, 0.08, 0.02], pattern: 'open' }
   },
-  /* 스쿠나 ⑧ 개 — 세 손가락 활시위 당기기 */
+  /* 스쿠나 ⑧ 공간참 — 검지+중지 2지로 스와이프 */
+  two_swipe: {
+    L: null,
+    R: { pos: [0.22, -0.12, -0.52], rot: [1.04, 0.16, 0.4], pattern: 'two' }
+  },
+  /* 스쿠나 ⑨ 개 — 양손 활시위 당기기 (앞손 주먹 고정 + 뒷손 당김) */
   bow_draw: {
     L: { pos: [-0.15, -0.12, -0.62], rot: [1.05, -0.10, 0.04], pattern: 'three' },
     R: { pos: [0.26, -0.14, -0.34], rot: [0.72, 0.45, 0.50], pattern: 'three' }
   },
-  /* 스쿠나 ⑨ 복마어주자 — 양손 맞대되 검지·새끼 접고 중지·약지 펴기 */
+  /* 스쿠나 ⑩ 복마어주자 — A-프레임 삼각형 텐트 (중지·약지로 꼭짓점) */
+  a_frame: {
+    L: { pos: [-0.11, -0.17, -0.45], rot: [1.42, -1.30, 0.0], pattern: 'middle_ring' },
+    R: { pos: [0.11, -0.17, -0.45], rot: [1.42, 1.30, 0.0], pattern: 'middle_ring' }
+  },
+  /* (v3 호환 별칭) */
   pray_middle_ring: {
     L: { pos: [-0.062, -0.15, -0.45], rot: [1.42, -1.38, 0.0], pattern: 'middle_ring' },
     R: { pos: [0.062, -0.15, -0.45], rot: [1.42, 1.38, 0.0], pattern: 'middle_ring' }
@@ -552,6 +573,7 @@ export class Player {
     if (this.flying) {
       this.onGround = false;
       this.vy = 0.6;
+      if (this.pos.y < FLIGHT_LIMITS.minY) this.pos.y = FLIGHT_LIMITS.minY;
     }
     if (this.onFlyChange) this.onFlyChange(this.flying);
     return this.flying;
@@ -696,13 +718,19 @@ export class Player {
     // ---- 수평 이동 + 충돌 ----
     this.pos.x += this.vx * dt;
     this.pos.z += this.vz * dt;
-    this.pos.x = clamp(this.pos.x, -WORLD_HALF, WORLD_HALF);
-    this.pos.z = clamp(this.pos.z, -WORLD_HALF, WORLD_HALF);
+    this.pos.x = clamp(this.pos.x, -CITY_HALF, CITY_HALF);
+    this.pos.z = clamp(this.pos.z, -CITY_HALF, CITY_HALF);
     this.world.resolveHorizontal(this.pos, RADIUS, HEIGHT, STEP_H);
 
     // ---- 수직 이동 ----
     const prevY = this.pos.y;
     this.pos.y += this.vy * dt;
+
+    // v4 — 3D 자유 비행 고도 범위 (1.5m ~ 48m)
+    if (this.flying) {
+      if (this.pos.y < FLIGHT_LIMITS.minY) { this.pos.y = FLIGHT_LIMITS.minY; if (this.vy < 0) this.vy = 0; }
+      if (this.pos.y > FLIGHT_LIMITS.maxY) { this.pos.y = FLIGHT_LIMITS.maxY; if (this.vy > 0) this.vy = 0; }
+    }
 
     // 위로 이동 시 천장 충돌
     if (this.vy > 0) {
@@ -754,6 +782,8 @@ export class Player {
     if (this.flying) return;
     this.vx *= Math.exp(-10 * dt); this.vz *= Math.exp(-10 * dt);
     this.pos.x += this.vx * dt; this.pos.z += this.vz * dt;
+    this.pos.x = clamp(this.pos.x, -CITY_HALF, CITY_HALF);
+    this.pos.z = clamp(this.pos.z, -CITY_HALF, CITY_HALF);
     const prevY = this.pos.y;
     this.vy -= GRAVITY * dt;
     this.pos.y += this.vy * dt;

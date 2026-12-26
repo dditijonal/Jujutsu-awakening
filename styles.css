@@ -452,6 +452,27 @@ button {
   box-shadow: 0 0 14px rgba(76, 201, 255, 0.45);
 }
 #fly-vert { display: flex; flex-direction: column; gap: 8px; }
+.vert-btn {
+  width: auto;
+  min-width: 58px;
+  padding: 0 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+/* v4 — 영역전개(무량공처·복마어주자) 조기 해제 버튼: 상단 버튼 바로 아래 */
+#btn-domain-end {
+  position: absolute;
+  top: calc(var(--safe-top) + 58px);
+  right: calc(var(--safe-right) + 12px);
+  z-index: 9;
+  border-color: rgba(255, 90, 74, 0.85);
+  color: #ffd9d4;
+  box-shadow: 0 0 16px rgba(194, 26, 44, 0.45);
+  background: rgba(40, 6, 12, 0.6);
+}
+#btn-domain-end:active { background: rgba(255, 90, 74, 0.3); }
 
 #gesture-pad {
   position: absolute;

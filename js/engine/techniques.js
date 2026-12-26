@@ -1,16 +1,19 @@
 /*
- * JUJUTSU: AWAKENING — 기술(수인) 시스템 · v2.0.0
+ * JUJUTSU: AWAKENING — 기술(수인) 시스템 · v4.0.0
  * ==============================================================================
- * 9개 기술(고죠 5 + 스쿠나 4)의 고유 3D 이펙트·파괴·카메라·사운드를 담당합니다.
+ * 10개 기술(고죠 5 + 스쿠나 5)의 고유 3D 이펙트·파괴·카메라·사운드를 담당합니다.
  *   고죠: 무하한(Infinity) · 창(Blue) · 혁(Red) · 허식 자(Hollow Purple) · 무량공처(Unlimited Void)
- *   스쿠나: 해(Dismantle) · 팔(Cleave) · 개(Fuga) · 복마어주자(Malevolent Shrine)
+ *   스쿠나: 해(Dismantle) · 팔(Cleave) · 공간참(Space Slash) · 개(Fuga) · 복마어주자(Malevolent Shrine)
  *
- * v2.0.0 핵심 변경
- *  · 사거리 무제한: 모든 공격기는 world.raycast + 보스 레이캐스트로 "실제로 부딪히는 지점"을 찾아
- *    그 지점을 사거리로 사용합니다. 하늘로 쏴서 아무것도 맞지 않으면 1,200m 뒤 자동 정리합니다.
- *  · 딜레이/잠금 없음: 같은 기술을 연속으로 쏴도 이펙트가 중첩 발사됩니다. (도메인 재발동 = 재시작)
- *  · 다층 코어 + 외곽 헤일로 + 스파크/잔광 + 동적 PointLight(주변 건물이 기술 색으로 물듦)
- *  · 해(解)는 전달된 각도(opts.angle) 방향으로 참격이 회전·비행합니다.
+ * v4.0.0 핵심 변경
+ *  · 정중앙 발사: 모든 공격 기술은 화면 정중앙 조준점(camera.getWorldDirection()) 방향으로만 발사합니다.
+ *    손 스와이프 방향/각도(opts.angle)는 참격의 시각적 칼날 기울기(roll)에만 적용됩니다. (방향 왜곡 0)
+ *  · 사거리 무제한: 모든 공격은 world.raycast + 보스 레이캐스트로 처음 닿는 지점에서 절단/폭발하고 종료.
+ *    아무것도 못 맞고 1,000m 밖 우주로 이탈할 때만 조용히 회수합니다.
+ *  · 실시간 rawDt: 쿨다운(CastGate·기술별 쿨다운)·예약 타이머·이펙트 수명·영역전개 12초 종료가
+ *    모두 rawDt 기반 실시간 시계(this.clock, 초)로 흘러 슬로모션/히트스톱 중에도 절대 고착되지 않습니다.
+ *  · 영역전개(무량공처·복마어주자) = DOMAIN_DURATION(12.0초) 자동 종료 + 領域 해제 버튼/수인 재시전 조기 해제.
+ *  · 스쿠나 공간참(空) 정식 추가 · 개(開·푸가) 거대 불기둥 폭발 강화.
  */
 import * as THREE from '../vendor/three.js';
 import { getTechnique } from '../config/characters.js';
@@ -18,6 +21,18 @@ import { raySphere } from './raycast.js';
 
 /* v3.0.0 — 기술 간 글로벌 딜레이 0.5초 (내부 타이머로만 처리 · UI 표시 절대 없음) */
 export const GLOBAL_TECH_DELAY = 0.5; // seconds → 500ms
+
+/** v4 — 영역전개(무량공처 · 복마어주자) 자동 종료 시간(초 · 실시간 rawDt 기준) */
+export const DOMAIN_DURATION = 12.0;
+
+/** v4 — 하늘로 쏠 때 1,000m 밖 우주 이탈로 보고 조용히 회수하는 한계 거리(m) */
+export const MAX_RANGE = 1000;
+
+/** v4 — 기술별 최소 재시전 간격(초 · 실시간 rawDt 기준). 전부 초 단위로 통일 */
+export const TECH_COOLDOWN_SEC = {
+  infinity: 0.4, blue: 0.4, red: 0.4, purple: 0.4, void: 0.4,
+  dismantle: 0.2, cleave: 0.38, space: 0.5, fuga: 0.42, shrine: 0.4
+};
 
 /** 모든 기술 발동 사이에 정확히 0.5초 간격을 강제하는 내부 게이트 (순수 로직 — Node 검사 가능) */
 export class CastGate {
@@ -42,7 +57,6 @@ const Z_AXIS = new THREE.Vector3(0, 0, 1);
 const _tmpV = new THREE.Vector3();
 const _tmpV2 = new THREE.Vector3();
 const _tmpV3 = new THREE.Vector3();
-const MAX_RANGE = 1200; // 하늘로 쏠 때의 초원거리 정리 한계(m)
 
 function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
 function rand(a, b) { return a + Math.random() * (b - a); }
@@ -244,6 +258,18 @@ export class TechniqueSystem {
     this._chargeRing = null;
     this._chargeT = 0;
 
+    /* v4 — 실시간 rawDt 기반 시계(초) · 기술별 쿨다운 · 검증/디버그용 기록 */
+    this.clock = 0;              // 초 단위 실시간(rawDt) 시계 — 모든 쿨다운·수명의 단일 기준
+    this.techCastAt = {};        // techId → 마지막 발동 clock(초)
+    this.lastCast = null;        // { techId, origin, dir, roll, angle, at }
+    this.castLog = [];           // 최근 발동 기록 (최대 60개)
+    this.log = [];               // 이벤트 기록 (cast / fugaExplode / domainStart / domainEnd …)
+    this.lastExplosion = null;   // 마지막 폭발 지점 { x, y, z, radius, kind }
+    this._pillarCount = 0;
+    this._fugaExplodeCount = 0;       // 생성된 거대 불기둥 수 (개 · 푸가)
+    this._tmpA = new THREE.Vector3();
+    this._tmpB = new THREE.Vector3();
+
     this.geos = {
       sphere: new THREE.SphereGeometry(1, 32, 24),
       sphereLow: new THREE.SphereGeometry(1, 20, 14),
@@ -317,9 +343,71 @@ export class TechniqueSystem {
     return !!this.domain;
   }
 
+  /** v4 — 영역전개 조기 해제 (領域 해제 버튼 · 수인 재시전 공용) */
+  endDomain() {
+    if (!this.domain || this.domain.ending) return false;
+    this._endDomain('manual');
+    return true;
+  }
+
   /* ------------------------- 헬퍼 ------------------------- */
   _after(delay, fn) {
     this.timers.push({ t: delay, fn });
+  }
+
+  _log(type, data = {}) {
+    this.log.push({ type, at: this.clock, ...data });
+    if (this.log.length > 240) this.log.shift();
+  }
+
+  /**
+   * v4 — 화면 정중앙 조준점: 카메라 정면(camera.getWorldDirection()) 방향.
+   * 모든 공격 기술은 예외 없이 이 방향으로만 발사됩니다. (player.getAim 은 폴백)
+   */
+  _centerAim(outOrigin, outDir) {
+    const aim = this.player && this.player.getAim ? this.player.getAim(this._tmpA, this._tmpB) : null;
+    if (outOrigin) {
+      if (aim && aim.origin) outOrigin.copy(aim.origin);
+      else if (this.camera) outOrigin.copy(this.camera.position);
+      else outOrigin.set(0, 0, 0);
+    }
+    let ok = false;
+    if (this.camera && typeof this.camera.getWorldDirection === 'function') {
+      const d = this.camera.getWorldDirection(this._tmpB);
+      if (d && d.lengthSq() > 1e-10) {
+        outDir.copy(d).normalize();
+        ok = true;
+      }
+    }
+    if (!ok) {
+      if (aim && aim.dir) outDir.copy(aim.dir).normalize();
+      else outDir.set(0, 0, -1);
+    }
+    return { origin: outOrigin, dir: outDir };
+  }
+
+  /** 발동 기록 (정중앙 발사 검증 · 디버그용) */
+  _recordCast(techId, origin, dir, extra = {}) {
+    const rec = {
+      techId,
+      at: this.clock,
+      origin: origin ? { x: origin.x, y: origin.y, z: origin.z } : null,
+      dir: dir ? { x: dir.x, y: dir.y, z: dir.z } : null,
+      ...extra
+    };
+    this.lastCast = rec;
+    this.castLog.push(rec);
+    if (this.castLog.length > 60) this.castLog.shift();
+    this._log('cast', { techId, ...extra });
+    return rec;
+  }
+
+  _techCooldownOk(techId, nowSec) {
+    const cd = TECH_COOLDOWN_SEC[techId] ?? 0;
+    const last = this.techCastAt[techId];
+    if (last !== undefined && (nowSec - last) < cd - 1e-6) return false;
+    this.techCastAt[techId] = nowSec;
+    return true;
   }
 
   _makeOrb(colorA, colorB, opacity = 1) {
@@ -438,10 +526,23 @@ export class TechniqueSystem {
     if (!tech) return false;
     const fn = this['_cast_' + tech.effect];
     if (!fn) return false;
-    // v3.0.0 — 모든 기술 발동 후 정확히 0.5초(500ms) 글로벌 딜레이. 쿨타임 바·숫자·게이지 UI 는 표시하지 않음.
-    const now = Number.isFinite(opts.now) ? opts.now
-      : (typeof performance !== 'undefined' ? performance.now() : Date.now());
-    if (!this.castGate.tryCast(now)) return false;
+    // v4 — 모든 쿨다운은 초/ms 단위를 엄격히 분리해 실시간 rawDt 시계(this.clock, 초) 기준으로 판정.
+    //   · opts.now(ms)가 주어지면 그 값을 ms → 초(now/1000)로 변환해 동일 기준으로 사용.
+    const hasOptsNow = Number.isFinite(opts.now);
+    const nowMs = hasOptsNow ? opts.now : this.clock * 1000;
+    const nowSec = hasOptsNow ? nowMs / 1000 : this.clock;
+    if (!this.castGate.tryCast(nowMs)) return false;
+    if (!this._techCooldownOk(techId, nowSec)) return false;
+
+    // v4 — 영역전개(무량공처·복마어주자) 수인 재시전 → 조기 해제
+    if ((techId === 'void' && this.domain && this.domain.type === 'void' && !this.domain.ending)
+      || (techId === 'shrine' && this.domain && this.domain.type === 'shrine' && !this.domain.ending)) {
+      if (this.hooks.onTechnique) this.hooks.onTechnique(tech);
+      this._recordCast(techId, null, null, { earlyEnd: true });
+      this.endDomain();
+      return true;
+    }
+
     if (this.hooks.onTechnique) this.hooks.onTechnique(tech);
     fn.call(this, tech, opts || {});
     try { this._castFlair(tech, opts || {}); } catch (e) { /* 연출 실패는 무시 */ }
@@ -467,7 +568,7 @@ export class TechniqueSystem {
 
   /** 육안(六眼) — 시전 순간 눈앞의 푸른 빛번짐 + 주력 오라 파문 */
   _sixEyesPulse(tech) {
-    this.player.getAim(this._o, this._d);
+    this._centerAim(this._o, this._d);
     const ex = this._o.x + this._d.x * 0.55;
     const ey = this._o.y - 0.10 + this._d.y * 0.55;
     const ez = this._o.z + this._d.z * 0.55;
@@ -484,7 +585,7 @@ export class TechniqueSystem {
 
   /** 창(蒼) — 파편·공기가 한 점으로 수렴하는 블랙홀식 와류 (안쪽으로 좁혀지는 링 + 흡인 입자) */
   _flairVortex(tech) {
-    this.player.getAim(this._o, this._d);
+    this._centerAim(this._o, this._d);
     const origin = this._o.clone(), dir = this._d.clone();
     const hit = this.raycastAim(origin, dir, MAX_RANGE);
     const center = hit ? hit.point.clone().addScaledVector(dir, 1.4) : origin.clone().addScaledVector(dir, 120);
@@ -510,7 +611,7 @@ export class TechniqueSystem {
 
   /** 혁(赫) — 백열 붉은 코어 + 고속 충격파 링 */
   _flairRedCore(tech) {
-    this.player.getAim(this._o, this._d);
+    this._centerAim(this._o, this._d);
     const origin = this._o.clone(), dir = this._d.clone();
     const hit = this.raycastAim(origin, dir, MAX_RANGE);
     const center = hit ? hit.point.clone().addScaledVector(dir, 1.3) : origin.clone().addScaledVector(dir, 120);
@@ -524,7 +625,7 @@ export class TechniqueSystem {
 
   /** 허식 자(茈) — 푸른 창(좌)과 붉은 혁(우)이 맞부딪혀 융합하는 찰나 + 보라 번개 잔상 */
   _flairDuality(tech) {
-    this.player.getAim(this._o, this._d);
+    this._centerAim(this._o, this._d);
     const origin = this._o.clone(), dir = this._d.clone();
     const { right, up } = this._screenBasis();
     const p = origin.clone().addScaledVector(dir, 1.7);
@@ -554,7 +655,7 @@ export class TechniqueSystem {
 
   /** 해(解) — 백·흑·적 삼색의 예리한 참격선 (긋는 각도 angle 그대로) */
   _flairSlashPalette(tech, opts) {
-    this.player.getAim(this._o, this._d);
+    this._centerAim(this._o, this._d);
     const origin = this._o.clone(), dir = this._d.clone();
     const roll = Number.isFinite(opts.angle) ? opts.angle : 0;
     const pal = tech.slashPalette || [0xffffff, 0x22222a, 0xff2f3a];
@@ -571,7 +672,7 @@ export class TechniqueSystem {
 
   /** 팔(捌) — 거미줄/격자형 다중 참격 아크 */
   _flairWebSlash(tech) {
-    this.player.getAim(this._o, this._d);
+    this._centerAim(this._o, this._d);
     const origin = this._o.clone(), dir = this._d.clone();
     const hit = this.raycastAim(origin, dir, MAX_RANGE);
     const center = hit ? hit.point.clone() : origin.clone().addScaledVector(dir, 40);
@@ -591,7 +692,7 @@ export class TechniqueSystem {
 
   /** 개(開) — 두 손 사이에서 타오르는 검은 화로 불꽃 (차지 0.85초) */
   _flairFurnace(tech) {
-    this.player.getAim(this._o, this._d);
+    this._centerAim(this._o, this._d);
     const origin = this._o.clone(), dir = this._d.clone();
     const pos = origin.clone().addScaledVector(dir, 1.6);
     const dur = Math.max(0.4, (tech.params.castTime || 0.8) + 0.05);
@@ -751,14 +852,15 @@ export class TechniqueSystem {
 
   /* ------------------------- 창 (蒼) — 사거리 무제한 ------------------------- */
   _cast_blue(tech) {
-    const aim = this.player.getAim(this._o, this._d);
+    const aim = this._centerAim(this._o, this._d);
     const origin = this._o.clone();
     const dir = this._d.clone();
     const hit = this.raycastAim(origin, dir, MAX_RANGE);
     const castT = tech.params.castTime;
     const P = tech.params, D = tech.destruction;
+    this._recordCast(tech.id, origin, dir, { centerAim: true });
 
-    // 충돌 지점이 곧 사거리. 하늘(무충돌)이면 1,200m 지점에서 정리
+    // 충돌 지점이 곧 사거리. 하늘(무충돌)이면 1,000m 지점에서 정리
     const center = hit ? hit.point.clone().addScaledVector(dir, 1.4) : origin.clone().addScaledVector(dir, MAX_RANGE);
     if (center.y < 1.9) center.y = 1.9;
     const distToCenter = origin.distanceTo(center);
@@ -894,11 +996,12 @@ export class TechniqueSystem {
 
   /* ------------------------- 혁 (赫) — 사거리 무제한 ------------------------- */
   _cast_red(tech) {
-    const aim = this.player.getAim(this._o, this._d);
+    const aim = this._centerAim(this._o, this._d);
     const origin = this._o.clone();
     const dir = this._d.clone();
     const hit = this.raycastAim(origin, dir, MAX_RANGE);
     const D = tech.destruction;
+    this._recordCast(tech.id, origin, dir, { centerAim: true });
     const center = hit ? hit.point.clone().addScaledVector(dir, 1.3) : origin.clone().addScaledVector(dir, MAX_RANGE);
     if (center.y < 1.6) center.y = 1.6;
     const distToCenter = origin.distanceTo(center);
@@ -1004,11 +1107,12 @@ export class TechniqueSystem {
 
   /* ------------------------- 허식 자 (茈) — 사거리 무제한 ------------------------- */
   _cast_purple(tech) {
-    const aim = this.player.getAim(this._o, this._d);
+    const aim = this._centerAim(this._o, this._d);
     const origin = this._o.clone();
     const dir = this._d.clone();
     const P = tech.params, D = tech.destruction;
     const castT = P.castTime;
+    this._recordCast(tech.id, origin, dir, { centerAim: true });
 
     this.player.playCastPose(tech.pose, tech.color, castT + 0.7);
     this.audio.play(tech.sound);
@@ -1200,7 +1304,7 @@ export class TechniqueSystem {
           lightT -= dt;
           if (lightT <= 0) { lightT = 0.09; self._flashLight(pos, 0xb34bff, 85, 0.22, 40); }
 
-          // 충돌(건물/도로/프롭/보스) 또는 1,200m 초원거리 정리
+          // 충돌(건물/도로/프롭/보스) 또는 1,000m 우주 이탈 회수
           if (hitPoint || travel >= MAX_RANGE) {
             explodePos = hitPoint ? hitPoint.clone() : pos.clone();
             if (explodePos.y < 1.5) explodePos.y = 1.5;
@@ -1275,6 +1379,7 @@ export class TechniqueSystem {
     this.player.kickFov(tech.camera.fov, P.castTime + 0.6);
     this.player.addShake(tech.camera.shake);
     this.hooks.onDomain && this.hooks.onDomain('casting', 'void');
+    this._log('domainCast', { domainType: 'void' });
     this._after(P.castTime, () => {
       this._startVoidDomain(tech);
     });
@@ -1333,8 +1438,10 @@ export class TechniqueSystem {
       tech,
       center,
       radius: P.radius,
-      timer: P.duration,
-      max: P.duration,
+      timer: DOMAIN_DURATION,
+      max: DOMAIN_DURATION,
+      startedAt: this.clock,
+      expiresAt: this.clock + DOMAIN_DURATION,
       dome, mat, innerGlow, infoRings, handle: null,
       startT: 0,
       startingT: 0,
@@ -1344,6 +1451,7 @@ export class TechniqueSystem {
       ending: false,
       fade: 0
     };
+    this._log('domainStart', { domainType: 'void', duration: DOMAIN_DURATION });
 
     if (this.rendererEngine) this.rendererEngine.setMood('void');
     this.hooks.onDomain && this.hooks.onDomain('void');
@@ -1371,6 +1479,7 @@ export class TechniqueSystem {
     this.player.playCastPose(tech.pose, tech.color, 1.7);
     this.player.kickFov(tech.camera.fov, P.castTime + 0.6);
     this.player.addShake(tech.camera.shake);
+    this._log('domainCast', { domainType: 'shrine' });
 
     this._after(P.castTime, () => {
       this._startShrineDomain(tech);
@@ -1406,8 +1515,10 @@ export class TechniqueSystem {
       tech,
       center,
       radius: P.radius,
-      timer: P.duration,
-      max: P.duration,
+      timer: DOMAIN_DURATION,
+      max: DOMAIN_DURATION,
+      startedAt: this.clock,
+      expiresAt: this.clock + DOMAIN_DURATION,
       shrine,
       slashT: 0.5,
       stunT: 0,
@@ -1418,6 +1529,7 @@ export class TechniqueSystem {
       fade: 0,
       audioHandle: null
     };
+    this._log('domainStart', { domainType: 'shrine', duration: DOMAIN_DURATION });
 
     if (this.rendererEngine) this.rendererEngine.setMood('shrine');
     this.hooks.onDomain && this.hooks.onDomain('shrine');
@@ -1569,39 +1681,27 @@ export class TechniqueSystem {
 
   /* ------------------------- 해 (解) — 긋는 방향 참격 · 사거리 무제한 ------------------------- */
   _cast_dismantle(tech, opts = {}) {
-    const aim = this.player.getAim(this._o, this._d);
+    const aim = this._centerAim(this._o, this._d);
     const origin = this._o.clone();
-    const forward = this._d.clone();
+    const forward = this._d.clone(); // v4 — 모든 참격은 화면 정중앙 조준점 방향으로 고정
     const P = tech.params, D = tech.destruction;
 
-    // 사용자가 그은 방향(화면 기준 롤 각도). 없으면(패드/키보드) 무작위
+    // 사용자가 그은 방향은 오직 참격 칼날의 시각적 기울기(roll)에만 사용 (발사 궤적 불변)
     const baseAngle = Number.isFinite(opts.angle) ? opts.angle : rand(-Math.PI, Math.PI);
 
     this.player.playCastPose(tech.pose, tech.color, 0.55);
     this.audio.play(tech.sound);
     this.player.kickFov(tech.camera.fov, 0.12);
     this.player.addShake(tech.camera.shake);
-
-    const { right, up } = this._screenBasis();
-    // 긋는 방향 벡터(화면 평면)와 그 수직 벡터
-    const strokeDir = new THREE.Vector3()
-      .addScaledVector(right, Math.cos(baseAngle))
-      .addScaledVector(up, Math.sin(baseAngle))
-      .normalize();
-    const strokePerp = new THREE.Vector3()
-      .addScaledVector(right, -Math.sin(baseAngle))
-      .addScaledVector(up, Math.cos(baseAngle))
-      .normalize();
+    this._recordCast(tech.id, origin, forward, { centerAim: true, roll: baseAngle, angle: baseAngle });
 
     const self = this;
     const cuts = P.cuts;
     for (let i = 0; i < cuts; i++) {
       this._after(i * 0.045, () => {
-        // 각 참격은 그은 선에 수직 방향으로 살짝 촘촘히 퍼진다
-        const off = (cuts > 1 ? (i - (cuts - 1) / 2) : 0) * (P.fan * 0.16) + rand(-0.03, 0.03);
-        const d = new THREE.Vector3().copy(forward).addScaledVector(strokePerp, off).normalize();
+        // 방향 왜곡 0 — 모든 참격이 화면 정중앙 조준점 방향(forward) 그대로 날아간다
+        const d = forward.clone();
         const start = new THREE.Vector3().copy(origin).addScaledVector(d, 2.0);
-        start.addScaledVector(strokePerp, off * 1.5);
         const hit = self.raycastAim(start, d, MAX_RANGE);
         const dist = hit ? hit.dist : MAX_RANGE;
         const end = new THREE.Vector3().copy(start).addScaledVector(d, hit ? dist + 2.4 : dist);
@@ -1614,7 +1714,7 @@ export class TechniqueSystem {
           self.destruction.spawnFlash(hit.point, 0.35, 2.4, 0xffffff, 0.18, 0.85);
         }
 
-        // 비행 참격 아크 (긋는 방향으로 회전한 크레센트가 충돌 지점까지 날아감)
+        // 비행 참격 아크 (칼날 기울기 roll 만 손 스와이프 방향을 따름)
         const roll = baseAngle + (i % 2 ? rand(-0.06, 0.06) : 0);
         const len = rand(9, 17) * (i === cuts - 1 ? 1.2 : 1);
         const speed = Math.max(90, dist / 0.22);
@@ -1699,10 +1799,11 @@ export class TechniqueSystem {
 
   /* ------------------------- 팔 (捌) — 사거리 무제한 ------------------------- */
   _cast_cleave(tech) {
-    const aim = this.player.getAim(this._o, this._d);
+    const aim = this._centerAim(this._o, this._d);
     const origin = this._o.clone();
     const dir = this._d.clone();
     const P = tech.params, D = tech.destruction;
+    this._recordCast(tech.id, origin, dir, { centerAim: true });
 
     // 손가락이 향한 방향으로 날아가 처음 부딪히는 지점 (건물·도로·프롭·주령)
     const hit = this.raycastAim(origin, dir, MAX_RANGE);
@@ -1767,16 +1868,64 @@ export class TechniqueSystem {
     }
   }
 
+  /* ------------------------- 공간참 (空) — 정중앙 발사 · 사거리 무제한 ------------------------- */
+  _cast_space(tech, opts = {}) {
+    const aim = this._centerAim(this._o, this._d);
+    const origin = this._o.clone();
+    const dir = this._d.clone(); // 발사 궤적은 항상 화면 정중앙 고정
+    const P = tech.params, D = tech.destruction;
+    // 스와이프 방향은 균열·참격의 시각적 기울기(roll)에만 반영
+    const roll = Number.isFinite(opts.angle) ? opts.angle : rand(-0.35, 0.35);
+
+    this.player.playCastPose(tech.pose, tech.color, 0.75);
+    this.audio.play(tech.sound);
+    this.player.kickFov(tech.camera.fov, 0.4);
+    this.player.addShake(tech.camera.shake);
+    this._recordCast(tech.id, origin, dir, { centerAim: true, roll, angle: roll });
+
+    const start = new THREE.Vector3().copy(origin).addScaledVector(dir, 2.2);
+    const hit = this.raycastAim(start, dir, MAX_RANGE);
+    const dist = hit ? hit.dist : MAX_RANGE;
+    const end = new THREE.Vector3().copy(start).addScaledVector(dir, hit ? dist + 2.6 : dist);
+    const hitPoint = hit ? hit.point.clone() : end.clone();
+
+    // 1) 공간 균열선 — 기울기 roll 로 회전한 거대 참격 평면이 정면으로 날아간다
+    this._spawnTravelSlash(start, dir, dist, roll, 0xff2a2a, 0xffd0d0, rand(24, 30), 4.6, Math.min(0.55, Math.max(0.22, dist / 150)), 0);
+    this._spawnTravelSlash(start, dir, dist, roll + 0.05, 0x120308, 0xff5544, rand(20, 26), 3.2, 0.44, 0.02);
+    this._spawnTravelSlash(start, dir, dist * 0.96, roll - 0.07, 0xffffff, 0xff8a80, rand(16, 22), 2.2, 0.38, 0.04);
+
+    // 2) 경로 위 절단 — 처음 닿는 지점(주령·건물·기둥·지면)에서 종료
+    if (hit) {
+      this.destruction.cutAlongSegment(start, end, P.width, { force: D.force, debris: D.debris, dust: D.dust, kind: 'space', dir });
+      this.destruction.blastSphere(hitPoint, D.radius * 0.8, { force: D.force * 0.7, debris: D.debris * 0.6, dust: D.dust, kind: 'space', dir });
+      this.destruction.spawnFlash(hitPoint, 1.0, 7.5, 0xffe0e0, 0.3, 0.95);
+      this.destruction.spawnRing(hitPoint, 0.8, D.radius * 2.4, 0xff2a2a, 0.6, 0.9);
+      this.destruction.spawnRing(hitPoint, 0.4, D.radius * 1.5, 0xffffff, 0.45, 0.7);
+      this._flashLight(hitPoint, 0xff3020, 90, 0.45, 46);
+      // 절단면을 따라 회전한 균열 데칼
+      this.spawnSlashFx(hitPoint, 0xffffff, 0xff4a3a, rand(22, 30), rand(3.0, 4.4), roll, 0.34);
+      this.spawnSlashFx(hitPoint, 0x120308, 0xff3020, rand(18, 25), rand(2.2, 3.2), roll + 0.04, 0.3);
+    }
+    // 허공에도 균열 잔상
+    for (let k = 0; k < 5; k++) {
+      const p = new THREE.Vector3().copy(origin).addScaledVector(dir, Math.min(dist, 2.2 + (0.18 + k * 0.16) * 70));
+      this._flashLight(p, 0xff3020, 30, 0.25, 20);
+    }
+    this.player.addShake(0.35);
+  }
+
   /* ------------------------- 개 (開) — 사거리 무제한 ------------------------- */
   _cast_fuga(tech) {
-    const aim = this.player.getAim(this._o, this._d);
+    const aim = this._centerAim(this._o, this._d);
     const origin = this._o.clone();
     const dir = this._d.clone();
     const P = tech.params, D = tech.destruction;
     const castT = P.castTime;
+    this._recordCast(tech.id, origin, dir, { centerAim: true });
 
     this.player.playCastPose(tech.pose, tech.color, castT + 0.5);
     this.audio.play(tech.sound);
+    if (this.audio.fugaDraw) this.audio.fugaDraw();
     this.player.kickFov(tech.camera.fov, castT + 0.3);
     this.player.addShake(0.15);
     this.setFugaCharge(0);
@@ -1852,7 +2001,7 @@ export class TechniqueSystem {
         if (phase === 'fly') {
           const step = P.speed * dt;
           const prevPos = _tmpV.copy(arrow.position);
-          // 충돌 판정: 건물/도로/프롭/보스 — 없으면 1,200m까지 직진 후 정리
+          // 충돌 판정: 건물/도로/프롭/보스 — 없으면 1,000m까지 직진 후 우주 이탈로 조용히 회수
           const w = self.world && self.world.raycast ? self.world.raycast(prevPos, dir, step + 0.01) : null;
           let hitPoint = w ? w.point.clone() : null;
           const nearBosses = self.hooks.getBosses ? self.hooks.getBosses(prevPos, step + 24) : [];
@@ -1922,6 +2071,55 @@ export class TechniqueSystem {
     const D = tech.destruction;
     const R = tech.params.explosionRadius;
     const self = this;
+
+    this._fugaExplodeCount = (this._fugaExplodeCount || 0) + 1;
+    this._pillarCount += 3;
+    this.lastExplosion = { x: pos.x, y: pos.y, z: pos.z, radius: R, kind: 'fireball' };
+    this._log('fugaExplode', { x: pos.x, y: pos.y, z: pos.z, radius: R });
+
+    // ── v4: 거대 불기둥 (수직 화염 기둥 3겹 + 불티 상승) ──
+    const pillarBase = new THREE.Vector3(pos.x, 0.15, pos.z);
+    const upVec = new THREE.Vector3(0, 1, 0);
+    const mkPillar = (radius, height, color, color2, life) => {
+      const beam = this._makeBeam(color, 0.92);
+      beam.position.copy(pillarBase);
+      beam.quaternion.setFromUnitVectors(Z_AXIS, upVec);
+      beam.scale.set(radius, radius, height);
+      this.root.add(beam);
+      const core = this._makeBeam(color2, 0.88);
+      core.position.copy(pillarBase);
+      core.quaternion.copy(beam.quaternion);
+      core.scale.set(radius * 0.45, radius * 0.45, height * 1.12);
+      this.root.add(core);
+      let pt = 0;
+      this.effects.push({
+        update: (dt) => {
+          pt += dt;
+          const k = Math.min(1, pt / life);
+          const grow = 1 - Math.pow(1 - Math.min(1, pt / 0.16), 2);
+          const h = height * (0.35 + 0.65 * grow) * (1 + k * 0.12);
+          const taper = Math.max(0.01, 1 - k * 0.82);
+          beam.scale.set(radius * (0.45 + 0.75 * grow) * taper, radius * (0.45 + 0.75 * grow) * taper, h);
+          core.scale.set(radius * 0.4 * taper, radius * 0.4 * taper, h * 1.1);
+          beam.material.opacity = 0.92 * Math.pow(1 - k, 1.3);
+          core.material.opacity = 0.88 * Math.pow(1 - k, 1.8);
+          return pt < life;
+        },
+        dispose: () => { this.root.remove(beam, core); beam.material.dispose(); core.material.dispose(); }
+      });
+    };
+    mkPillar(3.4, 30, 0xff7a1a, 0xfff2c2, 1.35);
+    mkPillar(2.1, 21, 0xffb347, 0xffffff, 0.95);
+    mkPillar(1.2, 14, 0xff4a1c, 0xffd68a, 0.7);
+    // 수직 불기둥 위로 뿜어지는 불티
+    for (let i = 0; i < 60; i++) {
+      const a = Math.random() * Math.PI * 2, rr = rand(0.2, 2.6);
+      this.destruction.spawnGlow(pos.x + Math.cos(a) * rr, rand(0.5, 4), pos.z + Math.sin(a) * rr, {
+        color: i % 3 === 0 ? 0xfff2c2 : (i % 3 === 1 ? 0xffb14a : 0xff5a1a),
+        vx: Math.cos(a) * rand(0.5, 3), vy: rand(14, 34), vz: Math.sin(a) * rand(0.5, 3),
+        life: rand(0.7, 1.6), size0: rand(0.9, 2.4), size1: 0.08, alpha: 1, drag: 0.4, gravity: -3
+      });
+    }
 
     this.destruction.blastSphere(pos, R, { force: D.force, debris: D.debris, dust: D.dust, dir, kind: 'fireball' });
     const g = { x: pos.x, y: 0, z: pos.z };
@@ -2039,6 +2237,7 @@ export class TechniqueSystem {
     this.player.addShake(1.25);
     this.player.kickFov(6, 0.1);
     this.audio.boom(1.15, { f0: 100, f1: 22, dur: 1.8, noiseF0: 2400, noiseF1: 60 });
+    if (this.audio.fugaBlast) this.audio.fugaBlast();
   }
 
   /* ------------------------- 개 조준 오라/차지 연출 ------------------------- */
@@ -2066,7 +2265,7 @@ export class TechniqueSystem {
     if (!this.fugaCharge || !this._chargeOrb) return;
     const lv = this.fugaCharge;
     this._chargeT += dt;
-    const aim = this.player.getAim(this._o, this._d);
+    const aim = this._centerAim(this._o, this._d);
     const p = _tmpV3.copy(this._o).addScaledVector(this._d, 2.0);
     const wob = lv === 2 ? 0.16 : 0.08;
     p.x += rand(-wob, wob); p.y += rand(-wob, wob); p.z += rand(-wob, wob);
@@ -2141,6 +2340,7 @@ export class TechniqueSystem {
         if (d.timer <= 0) {
           d.ending = true;
           d.fade = 0;
+          this._log('domainEnding', { domainType: 'void', reason: 'auto' });
         }
       } else {
         d.fade += dt;
@@ -2210,6 +2410,7 @@ export class TechniqueSystem {
           d.ending = true;
           d.fade = 0;
           if (d.audioHandle) { try { d.audioHandle.stop(); } catch (e) { /* noop */ } }
+          this._log('domainEnding', { domainType: 'shrine', reason: 'auto' });
         }
       } else {
         d.fade += dt;
@@ -2289,7 +2490,7 @@ export class TechniqueSystem {
     if (Math.random() < 0.5) this._flashLight(slashPos, 0xff5a4a, 34, 0.22, 22);
   }
 
-  _endDomain() {
+  _endDomain(reason = 'manual') {
     const d = this.domain;
     if (!d) return;
     if (d.ending) return;
@@ -2297,6 +2498,7 @@ export class TechniqueSystem {
     d.fade = 0;
     d.timer = 0;
     if (d.audioHandle) { try { d.audioHandle.stop(); } catch (e) { /* noop */ } }
+    this._log('domainEnd', { domainType: d.type, reason });
   }
 
   _disposeDomain() {
@@ -2320,17 +2522,24 @@ export class TechniqueSystem {
     this.domain = null;
     if (this.rendererEngine) this.rendererEngine.setMood(null);
     this.hooks.onDomain && this.hooks.onDomain(null);
+    this._log('domainDispose', { domainType: d.type });
   }
 
   /* ================================================================ */
   /*  업데이트 / 리셋                                                  */
   /* ================================================================ */
-  update(dt) {
+  /**
+   * v4 — update(dt, rawDt): 모든 타이머·이펙트 수명·영역전개 12초 종료를 실시간 rawDt 로 진행.
+   *  슬로모션/히트스톱으로 dt 가 아주 작아도 rawDt 가 정상 흐르면 쿨다운·잔상이 고착되지 않습니다.
+   */
+  update(dt, rawDt) {
+    const RDT = Number.isFinite(rawDt) ? Math.max(0, rawDt) : Math.max(0, Number.isFinite(dt) ? dt : 0);
+    this.clock += RDT;
     if (this.timers.length) {
       const due = [];
       for (let i = this.timers.length - 1; i >= 0; i--) {
         const tm = this.timers[i];
-        tm.t -= dt;
+        tm.t -= RDT;
         if (tm.t <= 0) {
           this.timers.splice(i, 1);
           due.push(tm.fn);
@@ -2344,21 +2553,28 @@ export class TechniqueSystem {
     for (let i = this.effects.length - 1; i >= 0; i--) {
       const fx = this.effects[i];
       let alive = true;
-      try { alive = fx.update(dt); } catch (err) { console.error('[Technique fx]', err); alive = false; }
+      try { alive = fx.update(RDT); } catch (err) { console.error('[Technique fx]', err); alive = false; }
       if (!alive) {
         try { fx.dispose && fx.dispose(); } catch (err) { /* noop */ }
         this.effects.splice(i, 1);
       }
     }
 
-    this._updateInfinity(dt);
-    this._updateDomain(dt);
-    this._updateFugaCharge(dt);
-    this._updateLights(dt);
+    this._updateInfinity(RDT);
+    this._updateDomain(RDT);
+    this._updateFugaCharge(RDT);
+    this._updateLights(RDT);
   }
 
   reset() {
     if (this.castGate) this.castGate.reset();
+    this.clock = 0;
+    this.techCastAt = {};
+    this.lastCast = null;
+    this.castLog = [];
+    this.log = [];
+    this.lastExplosion = null;
+    this._pillarCount = 0;
     this.timers = [];
     for (const fx of this.effects) { try { fx.dispose && fx.dispose(); } catch (e) { /* noop */ } }
     this.effects = [];

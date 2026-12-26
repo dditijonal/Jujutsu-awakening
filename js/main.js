@@ -252,6 +252,14 @@ function bindUI() {
 
   $('btn-jump').addEventListener('pointerdown', (e) => { e.preventDefault(); if (player && player.enabled) player.requestJump(); });
   $('btn-fly').addEventListener('pointerdown', (e) => { e.preventDefault(); if (player && player.enabled) player.toggleFly(); });
+  const domainEndBtn = $('btn-domain-end');
+  if (domainEndBtn) {
+    domainEndBtn.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      if (techniques) techniques.endDomain();
+      if (audio) audio.ui();
+    });
+  }
   const up = $('btn-up');
   const down = $('btn-down');
   const bindVert = (btn, v) => {
@@ -314,6 +322,7 @@ function showScreen(name) {
   $('screen-start').classList.toggle('hidden', name !== 'start');
   $('screen-select').classList.toggle('hidden', name !== 'select');
   $('hud').classList.toggle('hidden', name !== 'play');
+  if (name !== 'play') { const de = $('btn-domain-end'); if (de) de.classList.add('hidden'); }
   if (player) player.setControlEnabled(false);
   if (name === 'select') fillCharacterCards();
 }
@@ -400,7 +409,7 @@ function buildGesturePad() {
     b.style.setProperty('--tc', cssHex(t.color));
     b.title = `${g ? g.label : ''} (PC 단축키 ${i + 1})`;
     b.setAttribute('aria-label', `${t.name} — ${g ? g.label : ''}`);
-    b.innerHTML = `<span class="gb-kanji">${esc(t.kanji)}</span><span class="gb-name">${esc(t.name)}</span><span class="gb-hint">${esc(g ? g.short : '')}</span>`;
+    b.innerHTML = `<span class="gb-kanji">${esc(t.glyph || t.kanji)}</span><span class="gb-name">${esc(t.dockLabel || t.name)}</span><span class="gb-hint">${esc(g ? g.short : '')}</span>`;
     b.addEventListener('pointerdown', (e) => {
       e.preventDefault();
       b.classList.add('pressed');
@@ -467,6 +476,12 @@ function triggerSixEyesFlash(tech) {
 
 function handleDomainOverlay(mood, kind) {
   const ov = $('fx-overlay');
+  const endBtn = $('btn-domain-end');
+  if (endBtn) {
+    // v4 — 영역전개(무량공처·복마어주자)가 열려 있는 동안만 領域 해제 버튼 표시
+    const active = mood === 'void' || mood === 'shrine';
+    endBtn.classList.toggle('hidden', !active);
+  }
   if (!ov) return;
   if (mood === 'void') {
     ov.className = 'void';
@@ -808,13 +823,14 @@ function frame(now) {
   let dt = (now - lastTime) / 1000;
   if (!isFinite(dt) || dt <= 0) dt = 0.016;
   lastTime = now;
+  const rawDt = Math.min(dt, 0.25); // v4 — 실시간(real time) 기준: 슬로모션/히트스톱·렉에도 흐르는 시계
   dt = Math.min(dt, 0.05); // 델타타임 클램프 (탭 전환·렉 시 폭주 방지)
 
   const simulating = state.screen === 'play' && !state.modal;
 
   if (simulating) {
     player.update(dt, true);
-    techniques.update(dt);
+    techniques.update(dt, rawDt);
     bosses.update(dt, player.pos);
     world.update(dt);
     destruction.update(dt);
@@ -877,6 +893,8 @@ function installDebugHook() {
     get tracker() { return tracker; },
     get renderer() { return renderer; },
     cast: (techId, opts) => castTechnique(techId, 'debug', opts || slashOptsFor(techId)),
+    endDomain: () => (techniques ? techniques.endDomain() : false),
+    castLog: () => (techniques ? techniques.castLog : []),
     spawnBoss: (typeId, count = 1) => {
       if (state.modal) closeModalAfterPlayAction();
       const o = new THREE.Vector3(); const d = new THREE.Vector3();
