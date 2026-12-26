@@ -1,5 +1,5 @@
 /*
- * JUJUTSU: AWAKENING — 캐릭터·기술 데이터 (데이터 주도 설계) · v4.0.0
+ * JUJUTSU: AWAKENING — 캐릭터·기술 데이터 (데이터 주도 설계) · v4.1.0
  * ============================================================
  * 새로운 캐릭터를 추가하고 싶다면 이 파일의 CHARACTERS 배열에 객체 하나만 추가하면 됩니다.
  *  - id            : 내부 식별자 (영문 소문자)
@@ -16,6 +16,11 @@
  *    - sixEyesFlash : true → 시전 순간 육안(蒼い 눈동자 빛번짐) 플래시 + 주력 오라 (고죠 전용)
  *    - slashPalette : 해(解) 참격 색 조합 [백, 흑, 적] (스쿠나 전용)
  *    - furnaceFlame : 개(開) 차지 중 검은 화로 불꽃 (스쿠나 전용)
+ * ※ v4.1.0 (실영상 수인 보정):
+ *    - 고죠 실영상 4종(IMG_3680~3683): 혁=검지 세워 정면 전진 찌름 · 창=편 손바닥→주먹 쥐기 ·
+ *      허식 자=양손 벌림→모음→정면 발사(2단계) · 무량공처=검지·중지 교차 0.35초 유지
+ *    - 스쿠나 공간참(空)=검지+중지 브이(V) 만들고 긋기 (붙인 2지 스와이프는 미달)
+ *    - 복마어주자 ↔ 개(開) 오발 차단
  * ※ v4.0.0 (통합 업그레이드):
  *    - range: Infinity — 모든 공격 기술은 처음 닿는 지점(주령·건물·기둥·지면)에서 절단/폭발하고 종료.
  *      (1000m 밖 우주로 이탈할 때만 조용히 회수)
@@ -28,13 +33,13 @@
 
 export const GESTURE_LIBRARY = {
   both_open_front:  { id: 'both_open_front',  sides: 2, label: '양손 모두 5손가락을 확실히 펴 손바닥을 정면으로 0.35초 유지', short: '양손 활짝 유지' },
-  open_to_fist:     { id: 'open_to_fist',     sides: 1, label: '한 손 5손가락을 확실히 편 채 유지 → 5손가락을 모두 접은 주먹으로 전환', short: '편 손→주먹' },
-  point_thrust:     { id: 'point_thrust',     sides: 1, label: '검지 하나만 확실히 편 채 조준(READY) → 빠르게 손을 앞으로 찌르기', short: '검지 조준→찌르기' },
-  flick:            { id: 'flick',            sides: 1, label: '검지 세운 채 엄지 끝·중지 끝을 맞닿게 유지 → 0.25초 안에 딱밤처럼 튕기기', short: '딱밥(핀치→스냅)' },
-  twist:            { id: 'twist',            sides: 1, label: '검지·약지·소지는 접고 엄지·중지를 교차/밀착한 채 0.45초 유지', short: '엄지·중지 교차 유지' },
+  open_to_fist:     { id: 'open_to_fist',     sides: 1, label: '편 손바닥(4~5지 펼침) → 주먹으로 꽉 움켜쥐기 (0.45초 이내 전환)', short: '편 손바닥→주먹 쥐기' },
+  point_thrust:     { id: 'point_thrust',     sides: 1, label: '검지 하나만 세운 채 카메라 정면으로 찌르듯 밀어내기 (손 크기 1.24배↑ / 0.45초 내)', short: '검지 세움→정면 찌름' },
+  gather_purple:    { id: 'gather_purple',    sides: 2, label: '양손을 활짝 펴 좌우로 벌리기 → 중앙으로 모아 합치기(준비 3초) → 한 손을 카메라 정면으로 뻗어 발사 (보조: 딱밤 스냅)', short: '양손 벌림→모음→정면 발사' },
+  crossed_fingers:  { id: 'crossed_fingers',  sides: 1, label: '검지와 중지를 교차(Crossed fingers)한 채 약지·소지·엄지 접고 입체 옆에 0.35초 유지', short: '검지·중지 교차 0.35초' },
   stroke:           { id: 'stroke',           sides: 1, label: '검지 1개만 확실히 편 채 0.14초 유지하거나 옆·대각선으로 빠르게 휘두르기 (연속 참격과 분리)', short: '검지 유지/휘두름' },
   fist_open:        { id: 'fist_open',        sides: 1, label: '주먹/접힘 → 4~5손가락을 0.45초 안에 활짝 펼치기 또는 손을 앞으로 전진 버스트', short: '주먹→손 펼침' },
-  two_swipe:        { id: 'two_swipe',        sides: 1, label: '검지+중지 2지를 나란히 붙이고 대기 없이 즉시 옆·대각선·위아래로 스와이프', short: '2지 즉시 스와이프' },
+  v_swipe:          { id: 'v_swipe',          sides: 1, label: '검지+중지로 뚜렷한 브이(V)를 만들고(끝 간격 ≥0.55) 그 자세로 옆·대각선·위아래로 긋기', short: '브이(V) 만들고 긋기' },
   bow_draw:         { id: 'bow_draw',         sides: 2, label: '양손 활당기기 — 한 손은 주먹/느슨한 손으로 고정, 다른 손과의 거리를 0.08 이상 벌리거나 당기며 펼치기 (반드시 양손)', short: '양손 활 당기기' },
   a_frame:          { id: 'a_frame',          sides: 2, label: 'A-프레임 삼각형 텐트 — 양손 윗손끝(중지·약지)을 맞대고 손목은 넓게 벌린 채 0.35초 유지', short: 'A-프레임 인결' }
 };
@@ -103,7 +108,7 @@ const GOJO = {
       sixEyesFlash: true,
       vortex: true,
       range: Infinity,
-      description: '5손가락을 확실히 편 손을 주먹으로 접으면 공간을 움켜쥔다. 화면 정중앙 조준점 방향으로 파편과 공기가 한 점으로 빨려 들어와 압축 붕괴한다. (사거리 무제한)',
+      description: '편 손바닥을 주먹으로 꽉 움켜쥐면(0.45초 이내) 공간을 움켜쥔다. 화면 정중앙 조준점 방향으로 파편과 공기가 한 점으로 빨려 들어와 압축 붕괴한다. (0.38초 쿨다운 · 사거리 무제한)',
       effect: 'blue',
       params: { castTime: 0.7, orbRadius: 2.4, radius: 13 },
       destruction: { mode: 'implode', radius: 13, force: 18, debris: 1.5, dust: 1.2 },
@@ -126,7 +131,7 @@ const GOJO = {
       sixEyesFlash: true,
       whiteHotCore: true,
       range: Infinity,
-      description: '검지 하나만 세워 조준한 뒤 빠르게 찌르면 강한 반발력이 화면 정중앙 조준점 방향으로 폭발한다. 백열 붉은 코어와 고속 충격파 링이 닿는 지점의 모든 것을 방사형으로 날려 버린다. (사거리 무제한)',
+      description: '검지 하나만 위로 세운 뒤 카메라 정면으로 찌르듯 손을 밀어내면(손 크기 1.24배↑ / 0.45초 내) 강한 반발력이 화면 정중앙 조준점 방향으로 폭발한다. 백열 붉은 코어와 고속 충격파 링이 닿는 지점의 모든 것을 방사형으로 날려 버린다. (0.38초 쿨다운 · 사거리 무제한)',
       effect: 'red',
       params: { castTime: 0.15, radius: 11 },
       destruction: { mode: 'blast', radius: 11, force: 34, debris: 2.2, dust: 1.5 },
@@ -141,7 +146,7 @@ const GOJO = {
       dockLabel: '허식 자',
       color: 0xb34bff,
       color2: 0xf0d4ff,
-      gestureId: 'flick',
+      gestureId: 'gather_purple',
       pose: 'flick',
       flashDuration: 2.2,
       castBanner: '허식 · 茈',
@@ -149,7 +154,7 @@ const GOJO = {
       sixEyesFlash: true,
       dualityFusion: true,
       range: Infinity,
-      description: '엄지·중지 끝을 맞댄 뒤 딱밤처럼 튕기면 푸른 창과 붉은 혁이 좌우에서 맞부딪혀 융합된 보라빛 구체가 화면 정중앙 방향으로 발사된다. 직선상의 모든 것을 소멸시킨다. (사거리 무제한)',
+      description: '양손을 활짝 펴 좌우로 벌린 뒤 중앙으로 모아 합치면 「허식 자 준비 — 정면 발사!」(3초) — 이어서 한 손을 카메라 정면으로 뻗거나 합친 채 0.25초 정면을 유지하면 푸른 창과 붉은 혁이 융합된 보라빛 구체가 화면 정중앙 방향으로 발사된다. 직선상의 모든 것을 소멸시킨다. (보조 수인: 엄지·중지 핀치 → 딱밤 스냅 · 사거리 무제한)',
       effect: 'purple',
       params: { castTime: 0.95, speed: 62, orbRadius: 3.0, pathRadius: 6.5, endRadius: 17 },
       destruction: { mode: 'beam', radius: 6.5, force: 10, debris: 0.6, dust: 1.0, endRadius: 17 },
@@ -164,7 +169,7 @@ const GOJO = {
       dockLabel: '무량공처',
       color: 0x7a5cff,
       color2: 0xffffff,
-      gestureId: 'twist',
+      gestureId: 'crossed_fingers',
       pose: 'twist',
       flashDuration: 2.6,
       castBanner: '영역전개 · 無量空處',
@@ -172,7 +177,7 @@ const GOJO = {
       sixEyesFlash: true,
       galaxyDome: true,
       domain: true,
-      description: '엄지와 중지를 교차한 채 0.45초 유지하면 영역전개 — 빛줄기가 쏟아지는 검은 우주/백색 은하 정보 공간. 12초 뒤 자동으로 도시로 복귀하고, 다시 수인을 취하거나 領域 해제 버튼으로 조기 해제할 수 있다.',
+      description: '검지와 중지를 교차(Crossed fingers)해 약지·소지·엄지를 접고 입체(얼굴·가슴) 옆에 세운 채 0.35초 유지하면 영역전개 — 빛줄기가 쏟아지는 검은 우주/백색 은하 정보 공간. 12초 뒤 자동으로 도시로 복귀하고, 다시 수인을 취하거나 領域 해제 버튼으로 조기 해제할 수 있다.',
       effect: 'void',
       params: { castTime: 1.2, radius: 46, duration: 12.0 },
       destruction: { mode: 'domain', radius: 46, force: 0, debris: 0, dust: 0.4 },
@@ -262,14 +267,14 @@ const SUKUNA = {
       dockLabel: '공간참 空',
       color: 0xff1a2a,
       color2: 0xffd0d0,
-      gestureId: 'two_swipe',
+      gestureId: 'v_swipe',
       pose: 'two_swipe',
       flashDuration: 2.0,
       castBanner: '공간참 · 空',
       bannerSub: '空 · Space Slash',
       spaceSlash: true,
       range: Infinity,
-      description: '검지와 중지를 나란히 붙이고 약지·소지를 접은 뒤, 대기 없이 바로 수평·사선·수직 어느 방향으로든 쓱 그으면 공간이 갈라진다. 발사 궤적은 항상 화면 정중앙 조준점 방향이며, 스와이프 방향은 균열의 시각적 기울기에만 반영된다. (사거리 무제한)',
+      description: '검지와 중지로 뚜렷한 브이(V)를 만들고(끝 간격이 붙인 2지보다 넓은 V자) 그 자세로 수평·사선·수직 어느 방향으로든 쓱 그으면 공간이 갈라진다. V를 0.25초 이상 들고 있으면 「공간참 준비 — V로 긋기!」와 조준선이 미리 표시된다. 발사 궤적은 항상 화면 정중앙 조준점 방향이며, 스와이프 방향은 균열의 시각적 기울기에만 반영된다. (사거리 무제한)',
       effect: 'space',
       params: { castTime: 0.08, radius: 3.2, width: 2.6 },
       destruction: { mode: 'space', radius: 3.2, force: 28, debris: 1.8, dust: 1.2 },

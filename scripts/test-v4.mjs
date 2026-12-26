@@ -1,10 +1,14 @@
 #!/usr/bin/env node
 /*
- * JUJUTSU: AWAKENING v4.0.0 — 단위 검사 (npm test)
+ * JUJUTSU: AWAKENING v4.1.0 — 단위 검사 (npm test)
  * ------------------------------------------------------------------
  *  1) 레이캐스트 수학 · 주령 소멸 판정 (v3 유지)
- *  2) 고죠 5기술 v3 상태머신 유지 (무하한·창·혁·허식 자·무량공처)
- *  3) 스쿠나 5대 영상 수인 — 해·팔·공간참·개(관대한 2손)·복마어주자(A-프레임) 각 3회 이상 연속 발동
+ *  2) 고죠 5기술: 무하한 v3 유지 + v4.1 실영상 4종(IMG_3680~3683) 보정
+ *       혁=검지 세움→정면 전진 찌름 · 창=편 손바닥→주먹 쥐기 · 허식 자=양손 벌림→모음→정면 발사
+ *       무량공처=검지·중지 교차 0.35초 유지 (+ v3 엄지·중지 교차 호환)
+ *  3) 스쿠나 5대 영상 수인 — 해·팔·공간참(V자 만들고 긋기)·개(관대한 2손)·복마어주자(A-프레임) 각 3회 이상 연속 발동
+ *     + 회귀 1: 복마어주자 A-프레임 유지 → 발동 → 양손 벌리며 풀기 → 개(開) 발동 0회
+ *     + 회귀 2: V자 스와이프 3회 연속 발동 + V 없이 붙인 2지 스와이프는 V 조건 미달
  *  4) 모든 공격 기술 정중앙 발사 (방향 왜곡 0 · 손 스와이프는 roll 전용)
  *  5) 개(開 · 푸가) 발사 → 거대 불기둥 폭발 통합 테스트
  *  6) 영역전개(무량공처·복마어주자) 12.0초 자동 종료 + 조기 해제(버튼·수인 재시전)
@@ -68,7 +72,7 @@ section('1. 레이캐스트 (무제한 사거리 판정)');
 /* ================================================================== */
 /* 2~3. 수인 상태머신 — 합성 21관절 랜드마크                              */
 /* ================================================================== */
-section('2. 수인 상태머신 — 고죠 v3 유지 · 스쿠나 5대 수인(v4)');
+section('2. 수인 상태머신 — 고죠 v3 유지 + v4.1 실영상 4종 · 스쿠나 5대 수인(v4.1 V자 공간참)');
 
 const FINGER = {
   index: { mcp: [5, -0.035, 0.70], pip: [6, -0.035, 0.64], dip: [7, -0.035, 0.58], tip: [8, -0.035, 0.51], curlTip: [8, -0.035, 0.66] },
@@ -146,6 +150,22 @@ function aframeHand(side, cx) {
 }
 const AFRAME = [aframeHand('L', 0.42), aframeHand('R', 0.58)];
 
+/* v4.1 공간참 V자(브이): 검지·중지 확장 + 약지·소지·엄지 접힘 + 끝 간격이 뚜렷하게 벌어진 V (vSpread ≈ 1.05) */
+const V_REL = { 6: [0.455, 0.64], 7: [0.444, 0.58], 8: [0.434, 0.52], 10: [0.512, 0.62], 11: [0.522, 0.555], 12: [0.533, 0.485] };
+function vOverride(cx) {
+  const dx = cx - 0.5, o = {};
+  for (const [k, v] of Object.entries(V_REL)) o[k] = [v[0] + dx, v[1]];
+  return o;
+}
+const V_SIGN = { fingers: { index: true, middle: true, ring: false, pinky: false }, thumbExt: false };
+// V_SIGN 손을 cx 위치에 만드는 스펙 ({...V_SIGN, cx, override: vOverride(cx)})
+
+/* v4.1 고죠 무량공처: 검지·중지 교차(Crossed fingers) — 끝 겹침 0.18 / X축 순서 반전 */
+const CROSSED = {
+  fingers: { index: true, middle: true, ring: false, pinky: false }, thumbExt: false,
+  override: { 6: [0.48, 0.64], 7: [0.495, 0.585], 8: [0.512, 0.53], 10: [0.498, 0.62], 11: [0.496, 0.56], 12: [0.498, 0.545] }
+};
+
 /* ---- ② 고죠 v3 유지 ---- */
 {
   // 무하한
@@ -196,6 +216,127 @@ const AFRAME = [aframeHand('L', 0.42), aframeHand('R', 0.58)];
   ok(!ev.some((x) => x.techId === 'void'), '고죠 무량공처: 0.45초 전에는 발동 안 함');
   ev = frames(e, [TWIST], nextT(2));
   ok(ev.some((x) => x.techId === 'void') && !ev.some((x) => x.techId === 'purple'), '고죠 무량공처: 0.45초 유지 → 발동 (허식 자 오발 없음)');
+}
+
+/* ---- ④ 고죠 실영상 4종 (IMG_3680~3683) v4.1 보정 — 합성 21관절 회귀 ---- */
+{
+  /* ── 혁(赫 / Red · IMG_3680): 검지 1개 세움 → 카메라 정면으로 콕 찌르듯 전진(손 크기 1.24x↑ / 0.45초) · 반복 ── */
+  const e = new GestureEngine('gojo');
+  let all = [];
+  for (let round = 0; round < 3; round++) {
+    all.push(...frames(e, [{ ...POINT, scale: 1.0 }], nextT(4)));   // 검지 세움 유지(180ms)
+    all.push(...frames(e, [{ ...POINT, scale: 1.30 }], nextT(1)));  // 정면 전진 찌름 (palmScale 1.30x)
+    all.push(...frames(e, [{ ...POINT, scale: 1.0 }], nextT(9)));   // 되돌림 + 0.38초 쿨다운 경과(405ms)
+  }
+  ok(cnt(all, 'red') === 3, `고죠 혁(IMG_3680): 검지 세움→정면 전진 찌름 3회 연속 발동 (실제 ${cnt(all, 'red')}회)`);
+  ok(all.filter((x) => x.techId === 'red').every((x) => x.opts && x.opts.mode === 'thrust'), '고죠 혁: 전진 찌름(thrust) 판정');
+  // 가만히 세운 검지만으로는 발동 안 함 (기존 단순 삿대질 오발 방지 유지)
+  const eStill = new GestureEngine('gojo');
+  const stillRed = frames(eStill, [{ ...POINT, scale: 1.0 }], nextT(20));
+  ok(!stillRed.some((x) => x.techId === 'red'), '고죠 혁: 가만히 세운 검지만으로는 발동 안 함');
+  ok(!stillRed.some((x) => x.techId === 'blue' || x.techId === 'purple' || x.techId === 'void'), '고죠 혁: 검지 자세에서 다른 기술 오발 없음');
+  // 완만한 크기 증가(1.0→1.10 / 0.45초)로는 발동 안 함
+  const eSlow = new GestureEngine('gojo');
+  let slowRed = [];
+  slowRed.push(...frames(eSlow, [{ ...POINT, scale: 1.0 }], nextT(4)));
+  for (let i = 1; i <= 10; i++) slowRed.push(...frames(eSlow, [{ ...POINT, scale: 1 + i * 0.01 }], nextT(1)));
+  ok(!slowRed.some((x) => x.techId === 'red'), '고죠 혁: 0.45초 동안 완만한 증가(1.10x)로는 발동 안 함');
+  slowRed.push(...frames(eSlow, [{ ...POINT, scale: 1.30 }], nextT(1)));
+  ok(slowRed.some((x) => x.techId === 'red'), '고죠 혁: 0.45초 창 안 1.24x 이상 급증 → 발동');
+
+  /* ── 창(蒼 / Blue · IMG_3681): 편 손바닥(open) → 주먹으로 꽉 움켜쥐기(fist) (0.45초 이내) · 반복 ── */
+  const eb = new GestureEngine('gojo');
+  let blueAll = [];
+  for (let round = 0; round < 3; round++) {
+    blueAll.push(...frames(eb, [OPEN], nextT(2)));   // 편 손바닥
+    blueAll.push(...frames(eb, [FIST], nextT(1)));   // 주먹으로 움켜쥐기 → 즉시 발동
+    blueAll.push(...frames(eb, [FIST], nextT(9)));   // 0.38초 쿨다운 경과(405ms)
+  }
+  ok(cnt(blueAll, 'blue') === 3, `고죠 창(IMG_3681): 편 손바닥→주먹 쥐기 3회 연속 발동 (실제 ${cnt(blueAll, 'blue')}회)`);
+  ok(blueAll.filter((x) => x.techId === 'blue').every((x) => x.opts && x.opts.mode === 'clench'), '고죠 창: 주먹 쥐기(clench) 판정');
+  ok(!blueAll.some((x) => x.techId === 'red' || x.techId === 'purple'), '고죠 창: 편 손바닥→주먹에서 다른 기술 오발 없음');
+  // 편 손바닥을 0.45초 넘게 유지한 뒤 주먹은 발동 안 함 (전환 시간 초과)
+  const eb2 = new GestureEngine('gojo');
+  const lateBlue = [...frames(eb2, [OPEN], nextT(11)), ...frames(eb2, [FIST], nextT(1))];
+  ok(!lateBlue.some((x) => x.techId === 'blue'), '고죠 창: 편 손바닥을 0.45초 넘게 유지한 뒤 주먹으로 쥐면 발동 안 함');
+
+  /* ── 허식 자(茈 / Hollow Purple · IMG_3682): 양손 open 좌우 벌림 → 중앙으로 모음 → 한 손 정면 뻗어 발사 ── */
+  const gatherHands = (aCx, bCx, scaleA = 1) => [
+    { ...OPEN, cx: aCx, handedness: 'Left', scale: scaleA },
+    { ...OPEN, cx: bCx, handedness: 'Right' }
+  ];
+  const ep = new GestureEngine('gojo');
+  let purpleAll = [];
+  purpleAll.push(...frames(ep, gatherHands(0.30, 0.70), nextT(2)));   // 양손 활짝 펴 좌우로 넓게 (wristDist 0.53 ≥ 0.25)
+  purpleAll.push(...frames(ep, gatherHands(0.32, 0.68), nextT(1)));
+  purpleAll.push(...frames(ep, gatherHands(0.35, 0.65), nextT(1)));
+  purpleAll.push(...frames(ep, gatherHands(0.40, 0.60), nextT(1)));
+  purpleAll.push(...frames(ep, gatherHands(0.42, 0.58), nextT(1)));   // wristDist 0.21 ≤ 0.22 → purpleReady
+  ok(ep.label.includes('허식 자 준비 — 정면 발사!'), `고죠 허식 자(IMG_3682): 양손 모으기 → 준비 문구 (실제: ${ep.label})`);
+  ok(cnt(purpleAll, 'purple') === 0, '고죠 허식 자: 양손을 모으기만 하면 아직 발사되지 않음 (2단계)');
+  ok(!purpleAll.some((x) => x.techId === 'infinity'), '고죠 허식 자: 모으기 준비 중에는 무하한(양손 open)이 끼어들지 않음');
+  purpleAll.push(...frames(ep, gatherHands(0.42, 0.58, 1.25), nextT(1))); // 한 손을 카메라 정면으로 뻗음 (1.25x)
+  const purpleThrustEv = purpleAll.filter((x) => x.techId === 'purple');
+  ok(purpleThrustEv.length === 1 && purpleThrustEv[0].opts && purpleThrustEv[0].opts.mode === 'thrust',
+    `고죠 허식 자: 준비 후 한 손 정면 뻗기(palmScale 1.25x) → 발사 (실제 ${purpleThrustEv.length}회)`);
+
+  // 합친 뒤 정면 유지 0.25초 → 발사 (combine 경로)
+  const ep2 = new GestureEngine('gojo');
+  let p2 = [];
+  p2.push(...frames(ep2, gatherHands(0.30, 0.70), nextT(2)));
+  p2.push(...frames(ep2, gatherHands(0.35, 0.65), nextT(1)));
+  p2.push(...frames(ep2, gatherHands(0.42, 0.58), nextT(1)));   // purpleReady
+  ok(ep2.label.includes('허식 자 준비 — 정면 발사!'), '고죠 허식 자: 합친 직후 준비 문구 유지');
+  p2.push(...frames(ep2, gatherHands(0.42, 0.58), nextT(6)));   // 6프레임(270ms) ≥ 250ms 정면 유지
+  const p2Ev = p2.filter((x) => x.techId === 'purple');
+  ok(p2Ev.length === 1 && p2Ev[0].opts && p2Ev[0].opts.mode === 'combine', `고죠 허식 자: 합친 채 0.25초 정면 유지 → 발사 (실제 ${p2Ev.length}회)`);
+
+  // 합친 손을 떼어 벌리며 한 손을 뻗음(release 경로) → 발사
+  const ep2b = new GestureEngine('gojo');
+  let p2b = [];
+  p2b.push(...frames(ep2b, gatherHands(0.30, 0.70), nextT(2)));
+  p2b.push(...frames(ep2b, gatherHands(0.35, 0.65), nextT(1)));
+  p2b.push(...frames(ep2b, gatherHands(0.42, 0.58), nextT(1)));   // purpleReady (min wristDist 0.213)
+  p2b.push(...frames(ep2b, gatherHands(0.40, 0.60), nextT(1)));   // 벌어짐 +0.053 (< 0.10)
+  p2b.push(...frames(ep2b, gatherHands(0.37, 0.63), nextT(1)));   // 벌어짐 +0.133 (≥ 0.10) → release 발사
+  const p2bEv = p2b.filter((x) => x.techId === 'purple');
+  ok(p2bEv.length === 1 && p2bEv[0].opts && p2bEv[0].opts.mode === 'release', `고죠 허식 자: 합친 손을 떼어 벌리며 발사(release) → 발동 (실제 ${p2bEv.length}회)`);
+
+  // 양손 벌리기만(모으기 없음)으로는 발동 안 함
+  const ep3 = new GestureEngine('gojo');
+  const wideEv = frames(ep3, gatherHands(0.30, 0.70), nextT(10));
+  ok(!wideEv.some((x) => x.techId === 'purple'), '고죠 허식 자: 양손을 벌리기만(모으기 없음)으로는 발동 안 함');
+  // purpleReady 는 3.0초 뒤 만료
+  const ep4 = new GestureEngine('gojo');
+  frames(ep4, gatherHands(0.30, 0.70), nextT(2));
+  frames(ep4, gatherHands(0.35, 0.65), nextT(1));
+  frames(ep4, gatherHands(0.42, 0.58), nextT(1));      // purpleReady
+  ok(ep4.label.includes('허식 자 준비'), '고죠 허식 자: purpleReady 활성');
+  frames(ep4, [], nextT(68));                           // 3.06초 경과 → 만료
+  const expiredEv = frames(ep4, gatherHands(0.42, 0.58, 1.25), nextT(1));
+  ok(!expiredEv.some((x) => x.techId === 'purple') && !ep4.label.includes('허식 자 준비'), '고죠 허식 자: purpleReady 는 3.0초 뒤 만료');
+
+  /* ── 무량공처(無量空處 / Unlimited Void · IMG_3683): 검지·중지 교차(Crossed fingers) + 약지·소지·엄지 접힘 + 0.35초 유지 ── */
+  const ev0 = new GestureEngine('gojo');
+  let voidEv = [];
+  voidEv.push(...frames(ev0, [CROSSED], nextT(8)));   // 7*45 = 315ms < 350ms
+  ok(!voidEv.some((x) => x.techId === 'void'), '고죠 무량공처: 검지·중지 교차 0.35초 전에는 발동 안 함');
+  voidEv.push(...frames(ev0, [CROSSED], nextT(1)));   // 360ms ≥ 350ms
+  const voidC = voidEv.filter((x) => x.techId === 'void');
+  ok(voidC.length === 1 && voidC[0].opts && voidC[0].opts.mode === 'crossed', `고죠 무량공처(IMG_3683): 검지·중지 교차 0.35초 유지 → 발동 (실제 ${voidC.length}회)`);
+  ok(!voidEv.some((x) => x.techId === 'purple' || x.techId === 'red' || x.techId === 'blue'), '고죠 무량공처: 교차 자세에서 다른 기술 오발 없음');
+  // 교차하지 않은 붙인 2지(vSpread 0.47)를 0.5초 넘게 유지해도 발동 안 함
+  const ev1 = new GestureEngine('gojo');
+  const twoHold = frames(ev1, [{ ...TWO, cx: 0.5 }], nextT(12));
+  ok(!twoHold.some((x) => x.techId === 'void'), '고죠 무량공처: 교차하지 않은 붙인 2지(2지 자세)는 발동 안 함');
+
+  // 분류기 검증 — V자 vs 붙인 2지 · 교차 손가락
+  const twoInfo = makeHand({ ...TWO, cx: 0.5 });
+  const vInfo = makeHand({ ...V_SIGN, cx: 0.5, override: vOverride(0.5) });
+  const crossInfo = makeHand({ ...CROSSED, cx: 0.5 });
+  ok(twoInfo.cls === 'two' && twoInfo.vSpread < 0.55, `V 판정: 붙인 2지는 cls=two · vSpread ${twoInfo.vSpread.toFixed(3)} < 0.55`);
+  ok(vInfo.cls === 'v' && vInfo.vSpread >= 0.55, `V 판정: 브이(V)는 cls=v · vSpread ${vInfo.vSpread.toFixed(3)} >= 0.55`);
+  ok(crossInfo.cls === 'two' && crossInfo.vSpread <= 0.30, `무량공처 판정: 교차 손가락은 끝 간격 ${crossInfo.vSpread.toFixed(3)} <= 0.30`);
 }
 
 /* ---- ③ 스쿠나 해(解): 검지 1개 유지 0.14s 또는 옆·대각선 휘두름 — 3회 연속 ---- */
@@ -250,30 +391,51 @@ const AFRAME = [aframeHand('L', 0.42), aframeHand('R', 0.58)];
   ok(!staticEv.some((x) => x.techId === 'cleave'), '스쿠나 팔: 가만히 편 손바닥만으로는 발동 안 함');
 }
 
-/* ---- ③ 스쿠나 공간참(空): 2지 즉시 스와이프 (대기 없음) — 3회 연속 ---- */
+/* ---- ③ 스쿠나 공간참(空) v4.1: V(브이) 만들고 긋기 — 3회 연속 + 붙인 2지 미달 (회귀 2) ---- */
 {
   const e = new GestureEngine('sukuna');
   let all = [];
+  const vHand = (cx) => ({ ...V_SIGN, cx, handedness: 'Right', override: vOverride(cx) });
   const swipe = (fromCx, toCx) => {
-    all.push(...frames(e, [{ ...TWO, cx: fromCx, handedness: 'Right' }], nextT(2)));
+    all.push(...frames(e, [vHand(fromCx)], nextT(2)));
     for (let i = 1; i <= 2; i++) {
-      all.push(...frames(e, [{ ...TWO, cx: fromCx + (toCx - fromCx) * (i / 2), handedness: 'Right' }], nextT(1)));
+      all.push(...frames(e, [vHand(fromCx + (toCx - fromCx) * (i / 2))], nextT(1)));
     }
   };
-  swipe(0.35, 0.60); // 대기 없이 바로 스와이프
-  all.push(...frames(e, [{ ...TWO, cx: 0.60 }], nextT(14))); // 630ms > 600ms 쿨다운
+  swipe(0.35, 0.60);
+  all.push(...frames(e, [vHand(0.60)], nextT(14))); // 630ms > 600ms 쿨다운
   swipe(0.60, 0.35);
-  all.push(...frames(e, [{ ...TWO, cx: 0.35 }], nextT(14)));
+  all.push(...frames(e, [vHand(0.35)], nextT(14)));
   swipe(0.35, 0.60);
   const sp = all.filter((x) => x.techId === 'space');
-  ok(sp.length >= 3, `스쿠나 공간참(空): 2지 즉시 스와이프로 3회 연속 발동 (실제 ${sp.length}회)`);
+  ok(sp.length >= 3, `스쿠나 공간참(空): V자 만들고 긋기로 3회 연속 발동 (실제 ${sp.length}회)`);
   ok(sp.every((x) => x.opts && Number.isFinite(x.opts.angle)), '스쿠나 공간참: angle(시각적 균열 기울기) 포함');
-  // 2지 자세로 가만히 들고 있으면 발동하지 않음 (스와이프 필요)
+  ok(sp.every((x) => x.opts.mode === 'v_swipe'), '스쿠나 공간참: V 스와이프(v_swipe) 판정으로 발동');
+  ok(!all.some((x) => x.techId === 'dismantle' || x.techId === 'cleave' || x.techId === 'fuga' || x.techId === 'shrine'),
+    '스쿠나 공간참: V 스와이프에서 다른 수인 오발 없음');
+
+  // 회귀 2: V 없이 검지+중지를 붙인 2지(cls 'two' · vSpread 0.47 < 0.55) 스와이프는 V 조건 미달 → 발동 0회
   const e2 = new GestureEngine('sukuna');
-  const stillEv = frames(e2, [{ ...TWO, cx: 0.5 }], nextT(12));
-  ok(!stillEv.some((x) => x.techId === 'space'), '스쿠나 공간참: 가만히 든 2지는 발동 안 함');
-  // 2지 자세 유지 중에는 '공간참 준비' 상태 문구
-  ok(e2.label.includes('공간참'), `스쿠나 공간참: 준비 문구 (실제: ${e2.label})`);
+  let twoEv = [];
+  const twoSwipe = (fromCx, toCx) => {
+    twoEv.push(...frames(e2, [{ ...TWO, cx: fromCx, handedness: 'Right' }], nextT(2)));
+    for (let i = 1; i <= 2; i++) {
+      twoEv.push(...frames(e2, [{ ...TWO, cx: fromCx + (toCx - fromCx) * (i / 2), handedness: 'Right' }], nextT(1)));
+    }
+  };
+  twoSwipe(0.35, 0.60); twoSwipe(0.60, 0.35); twoSwipe(0.35, 0.60);
+  ok(!twoEv.some((x) => x.techId === 'space'), '회귀 2: V 없이 붙인 2지 스와이프는 V 조건 미달로 공간참 발동 0회');
+  ok(!e2.label.includes('공간참 준비'), '회귀 2: 붙인 2지는 공간참 준비 문구도 표시되지 않음');
+
+  // V자 가만히 들고 있으면(0.25s+) 발동 없이 '공간참 준비 — V로 긋기!' + 조준선 미리보기
+  const e3 = new GestureEngine('sukuna');
+  let holdEv = [];
+  holdEv.push(...frames(e3, [vHand(0.5)], nextT(4)));  // 135ms
+  ok(!e3.spaceAimPreview && !e3.label.includes('공간참 준비'), '스쿠나 공간참: V 유지 0.25초 전에는 준비 문구 없음');
+  holdEv.push(...frames(e3, [vHand(0.5)], nextT(3)));  // 270ms ≥ 250ms
+  ok(e3.label.includes('공간참 준비 — V로 긋기!'), `스쿠나 공간참: V 유지 0.25초+ 준비 문구 (실제: ${e3.label})`);
+  ok(e3.spaceAimPreview === true, '스쿠나 공간참: V 유지 0.25초+ 조준선 미리보기 플래그');
+  ok(!holdEv.some((x) => x.techId === 'space'), '스쿠나 공간참: 가만히 든 V는 발동 안 함');
 }
 
 /* ---- ③ 스쿠나 개(開 · 푸가): 관대한 양손 활당기기 — 3회 연속 + 문구/차지 ---- */
@@ -355,12 +517,57 @@ const AFRAME = [aframeHand('L', 0.42), aframeHand('R', 0.58)];
   ok(!splitEv.some((x) => x.techId === 'shrine'), '스쿠나 복마어주자: 윗손끝이 서로 멀면(topTipDist > 0.18) 발동 안 함');
 }
 
+/* ---- 회귀 1 (v4.1): 복마어주자 A-프레임 유지 → 발동 → 양손 벌리며 풀기 → 개(開) 발동 0회 ---- */
+{
+  const e = new GestureEngine('sukuna');
+  let all = [];
+  // ① 텐트 형성(대칭 합장 → A-프레임) → 0.35초 유지 → 복마어주자 발동 1회
+  all.push(...frames(e, [aframeHand('L', 0.32), aframeHand('R', 0.68)], nextT(2)));
+  all.push(...frames(e, [aframeHand('L', 0.38), aframeHand('R', 0.62)], nextT(2)));
+  all.push(...frames(e, AFRAME, nextT(9)));
+  ok(cnt(all, 'shrine') === 1, `회귀 1: 복마어주자 A-프레임 0.35초 → 발동 1회 (실제 ${cnt(all, 'shrine')}회)`);
+  ok(cnt(all, 'fuga') === 0, '회귀 1: 복마어주자 형성·유지 중 개(開) 발동 0회');
+
+  // ② 풀기: 한 손은 주먹(활 anchor), 다른 손은 펴짐(draw) 상태로 양손을 벌리며 아래로 내림
+  //    (기존 v4.0.0 에서는 두 손 거리가 0.08+ 벌어지며 개(開)가 오발되던 시나리오)
+  for (let i = 0; i < 30; i++) {
+    const k = Math.min(1, i / 12);   // 12프레임(540ms)에 걸쳐 빠르게 벌리며 하강
+    all.push(...frames(e, [
+      { ...FIST, cx: 0.42 - 0.22 * k, handedness: 'Left', shift: [0, 0.12 * k] },
+      { ...OPEN, cx: 0.58 + 0.22 * k, handedness: 'Right', shift: [0, 0.12 * k] }
+    ], nextT(1)));
+  }
+  ok(cnt(all, 'fuga') === 0, `회귀 1: 복마어주자 발동 후 양손 벌리며 풀기(1.35초) → 개(開) 발동 0회 (실제 ${cnt(all, 'fuga')}회)`);
+
+  // ③ 억제(1.2초)가 끝난 뒤에는 정상적인 양손 활당기기로 개(開)가 다시 발동된다
+  all.push(...frames(e, [], nextT(4)));
+  all.push(...frames(e, [{ ...FIST, cx: 0.35, handedness: 'Left' }, { ...FIST, cx: 0.50, handedness: 'Right' }], nextT(4)));
+  all.push(...frames(e, [{ ...FIST, cx: 0.35, handedness: 'Left' }, { ...FIST, cx: 0.63, handedness: 'Right' }], nextT(1)));
+  ok(cnt(all, 'fuga') === 1, `회귀 1: 억제 종료 후 정상 활당기기는 발동 (총 fuga ${cnt(all, 'fuga')}회)`);
+
+  // ④ justOpen 형태(주먹→펴짐 + 벌림)로 풀어도 오발 0회 + A-프레임 유지 1.5초 초과 후 풀어도 0회
+  const e2 = new GestureEngine('sukuna');
+  let r2 = [];
+  r2.push(...frames(e2, AFRAME, nextT(9)));                     // 발동
+  r2.push(...frames(e2, [{ ...FIST, cx: 0.40, handedness: 'Left' }, { ...FIST, cx: 0.60, handedness: 'Right' }], nextT(3)));
+  r2.push(...frames(e2, [{ ...FIST, cx: 0.36, handedness: 'Left' }, { ...OPEN, cx: 0.64, handedness: 'Right' }], nextT(2)));
+  r2.push(...frames(e2, [{ ...FIST, cx: 0.30, handedness: 'Left' }, { ...OPEN, cx: 0.70, handedness: 'Right' }], nextT(3)));
+  ok(cnt(r2, 'shrine') === 1 && cnt(r2, 'fuga') === 0, `회귀 1: justOpen(주먹→펴짐)으로 풀어도 개 발동 0회 (fuga ${cnt(r2, 'fuga')}회)`);
+
+  const e3 = new GestureEngine('sukuna');
+  let r3 = [];
+  r3.push(...frames(e3, AFRAME, nextT(40)));  // 1.76초 유지 (shrineMaxReadyMs 1.5초 경과 후에도 텐트 유지)
+  r3.push(...frames(e3, [{ ...FIST, cx: 0.36, handedness: 'Left' }, { ...OPEN, cx: 0.64, handedness: 'Right', shift: [0, 0.08] }], nextT(2)));
+  r3.push(...frames(e3, [{ ...FIST, cx: 0.26, handedness: 'Left', shift: [0, 0.14] }, { ...OPEN, cx: 0.74, handedness: 'Right', shift: [0, 0.14] }], nextT(3)));
+  ok(cnt(r3, 'fuga') === 0, `회귀 1: A-프레임을 1.5초 넘게 유지한 뒤 풀어도 개 발동 0회 (실제 ${cnt(r3, 'fuga')}회)`);
+}
+
 /* ---- 수인 데이터 ↔ 캐릭터 기술 매핑 (v4: 10기술) ---- */
 section('2-b. 수인 데이터 ↔ 캐릭터 기술 매핑 · v4 데이터 필드');
 {
   const expect = {
-    gojo: { infinity: 'both_open_front', blue: 'open_to_fist', red: 'point_thrust', purple: 'flick', void: 'twist' },
-    sukuna: { dismantle: 'stroke', cleave: 'fist_open', space: 'two_swipe', fuga: 'bow_draw', shrine: 'a_frame' }
+    gojo: { infinity: 'both_open_front', blue: 'open_to_fist', red: 'point_thrust', purple: 'gather_purple', void: 'crossed_fingers' },
+    sukuna: { dismantle: 'stroke', cleave: 'fist_open', space: 'v_swipe', fuga: 'bow_draw', shrine: 'a_frame' }
   };
   let count = 0;
   for (const c of CHARACTERS) {
@@ -995,15 +1202,15 @@ section('9. rawDt — 슬로모션/히트스톱 중에도 쿨다운·잔상 고�
 /* ================================================================== */
 /* 10. 구조 검사 (버전 · 캐시 · UI · 문서)                                */
 /* ================================================================== */
-section('10. 구조 검사 — sw.js ja-v4.0.0 · package 4.0.0 · UI 버튼 · 문서');
+section('10. 구조 검사 — sw.js ja-v4.1.0 · package 4.1.0 · UI 버튼 · 문서');
 {
   const swSrc = readFileSync(join(ROOT, 'sw.js'), 'utf8');
-  ok(/CACHE_VERSION = 'ja-v4\.0\.0'/.test(swSrc), 'sw.js: CACHE_VERSION = ja-v4.0.0');
-  ok(/RUNTIME_CACHE = 'ja-runtime-v4\.0\.0'/.test(swSrc), 'sw.js: RUNTIME_CACHE 분리 (ja-runtime-v4.0.0)');
+  ok(/CACHE_VERSION = 'ja-v4\.1\.0'/.test(swSrc), 'sw.js: CACHE_VERSION = ja-v4.1.0');
+  ok(/RUNTIME_CACHE = 'ja-runtime-v4\.1\.0'/.test(swSrc), 'sw.js: RUNTIME_CACHE 분리 (ja-runtime-v4.1.0)');
   ok(/APP_SHELL\s*=\s*\[/.test(swSrc) && /APP_SHELL/.test(swSrc), 'sw.js: APP_SHELL 목록 유지');
 
   const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'));
-  ok(pkg.version === '4.0.0', `package.json version 4.0.0 (실제 ${pkg.version})`);
+  ok(pkg.version === '4.1.0', `package.json version 4.1.0 (실제 ${pkg.version})`);
   ok(/test-v4\.mjs/.test(pkg.scripts.test), 'package.json test → test-v4.mjs');
 
   const html = readFileSync(join(ROOT, 'index.html'), 'utf8');
@@ -1040,7 +1247,14 @@ section('10. 구조 검사 — sw.js ja-v4.0.0 · package 4.0.0 · UI 버튼 · 
   ok(/개 준비 — 당겨서 발사!/.test(handSrc), 'handTracking.js: 2손 감지 시 "개 준비 — 당겨서 발사!" 문구');
   ok(/dismantleHold: 140/.test(handSrc) && /cleaveCooldown: 380/.test(handSrc) && /fugaPullDist: 0\.08/.test(handSrc), 'handTracking.js: 해 0.14s · 팔 0.38s 쿨다운 · 개 0.08 관대 임계값');
   ok(/aframeWristMin: 0\.10/.test(handSrc) && /aframeWristMax: 0\.78/.test(handSrc) && /aframeTipMax: 0\.18/.test(handSrc) && /aframeTriangleRatio: 1\.35/.test(handSrc) && /shrineHold: 350/.test(handSrc), 'handTracking.js: 복마어주자 A-프레임 조건 (0.10~0.78 · tip≤0.18 · ×1.35 · 0.35s)');
-  ok(/spaceSwipeDist: 0\.12/.test(handSrc) && /spaceCooldown: 600/.test(handSrc), 'handTracking.js: 공간참 2지 즉시 스와이프');
+  ok(/spaceSwipeDist: 0\.12/.test(handSrc) && /spaceCooldown: 600/.test(handSrc), 'handTracking.js: 공간참 스와이프 임계값');
+  ok(/vSpreadMin: 0\.55/.test(handSrc) && /vSpread, isV: vSign/.test(handSrc), 'handTracking.js: v4.1 공간참 V자(vSpread ≥ 0.55) 분류');
+  ok(/공간참 준비 — V로 긋기!/.test(handSrc) && /spaceVPreviewHold: 250/.test(handSrc) && /spaceAimPreview/.test(handSrc), 'handTracking.js: V 0.25초+ 준비 문구 + 조준선 미리보기');
+  ok(/shrineFugaSuppressMs: 1200/.test(handSrc) && /shrineFugaSuppressUntil/.test(handSrc) && /aframeTipLoose: 0\.24/.test(handSrc) && /aframeLooseRatio: 1\.2/.test(handSrc), 'handTracking.js: v4.1 복마어주자↔개 오발 차단(A-프레임 느슨 기하 + 1.2초 억제)');
+  ok(/redGrowRatio: 1\.24/.test(handSrc) && /redCooldown: 380/.test(handSrc) && /redMotionWindow: 450/.test(handSrc), 'handTracking.js: v4.1 고죠 혁 — 정면 전진 찌름 1.24x/0.45초 · 0.38초 쿨다운');
+  ok(/openFistWindow: 450/.test(handSrc) && /blueCooldown: 380/.test(handSrc) && /isClenchS/.test(handSrc), 'handTracking.js: v4.1 고죠 창 — 편 손바닥→주먹 쥐기 0.45초 · 0.38초 쿨다운');
+  ok(/purpleWideDist: 0\.25/.test(handSrc) && /purpleGatherDrop: 0\.12/.test(handSrc) && /purpleReadyMs: 3000/.test(handSrc) && /허식 자 준비 — 정면 발사!/.test(handSrc) && /purpleReleaseSep: 0\.10/.test(handSrc), 'handTracking.js: v4.1 고죠 허식 자 — 양손 벌림→모음→purpleReady 3.0초→뻗기/유지/벌리기 발사');
+  ok(/voidCrossHold: 350/.test(handSrc) && /voidCrossGap: 0\.30/.test(handSrc) && /crossedX/.test(handSrc), 'handTracking.js: v4.1 고죠 무량공처 — 검지·중지 교차 0.35초');
   ok(/isFugaAnchor/.test(handSrc) && /isTentHand/.test(handSrc), 'handTracking.js: 관대한 anchor/A-프레임 텐트 헬퍼');
   ok(/infinityHold: 350/.test(handSrc) && /pointReadyHold: 180/.test(handSrc) && /voidHold: 450/.test(handSrc), 'handTracking.js: 고죠 v3 타이밍 유지');
 
@@ -1059,8 +1273,10 @@ section('10. 구조 검사 — sw.js ja-v4.0.0 · package 4.0.0 · UI 버튼 · 
   ok(/case 'space': this\._space\(\)/.test(audioSrc) && /fugaDraw\(\)/.test(audioSrc) && /fugaBlast\(\)/.test(audioSrc), 'audio.js: 공간참(_space) · 개 활시위(fugaDraw) · 폭발(fugaBlast) 사운드');
 
   const readme = readFileSync(join(ROOT, 'README_KO.md'), 'utf8');
-  ok(/v4\.0\.0/.test(readme) && /공간참/.test(readme) && /12\.0초|12초/.test(readme) && /3D 자유 비행/.test(readme), 'README_KO.md: v4.0.0 변경 내역(공간참·12초·3D 비행)');
+  ok(/v4\.1\.0/.test(readme) && /공간참/.test(readme) && /12\.0초|12초/.test(readme) && /3D 자유 비행/.test(readme), 'README_KO.md: v4.1.0 변경 내역(공간참 V자·실영상 수인·오발 차단)');
   ok(/개 開/.test(readme) && /푸가 · 開/.test(readme) && /개 준비 — 당겨서 발사/.test(readme), 'README_KO.md: 개(開·푸가) 수인·문구 설명');
+  ok(/브이\(V\)|V\(브이\)|V자/.test(readme) && /공간참 준비 — V로 긋기/.test(readme), 'README_KO.md: 공간참 V자 만들고 긋기 + 준비 문구');
+  ok(/허식 자 준비 — 정면 발사/.test(readme) && /Crossed fingers|교차/.test(readme) && /shrineFugaSuppressMs|1\.2초/.test(readme), 'README_KO.md: 고죠 실영상 4종 + 복마어주자 개 오발 차단 설명');
 }
 
 console.log(`\n결과: ${fail === 0 ? '✅ 통과' : '❌ 실패'} (검사 ${pass + fail}건, 실패 ${fail}건)`);

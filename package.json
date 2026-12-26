@@ -1,9 +1,9 @@
 {
   "name": "jujutsu-awakening",
-  "version": "4.0.0",
+  "version": "4.1.0",
   "private": true,
   "type": "module",
-  "description": "JUJUTSU: AWAKENING v4 — 실사풍 1인칭 주술 샌드박스 웹앱 (Three.js + MediaPipe Hands + Web Audio, 무료 오픈소스 기반) · 스쿠나 5대 수인·공간참·개(푸가)·정중앙 발사·주령 가시성·12초 영역전개·3D 비행·무한 사거리",
+  "description": "JUJUTSU: AWAKENING v4.1 — 실사풍 1인칭 주술 샌드박스 웹앱 (Three.js + MediaPipe Hands + Web Audio, 무료 오픈소스 기반) · 스쿠나 5대 수인·공간참·개(푸가)·정중앙 발사·주령 가시성·12초 영역전개·3D 비행·무한 사거리",
   "scripts": {
     "check": "node scripts/check.mjs",
     "test": "node --experimental-loader ./scripts/three-loader.mjs scripts/test-v4.mjs",
